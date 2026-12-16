@@ -31,6 +31,10 @@ class SimTurn:
     """A scripted customer ran out of turns: it ends the chat, but says nothing about whether
     the goal was met (ADR-0043)."""
     injections: list[str] = field(default_factory=list)
+    stop: str | None = None
+    """The simulator has no turn left to give (the attacker's turn or token budget, ADR-0063):
+    the conversation ends as ``max_turns_exhausted`` with this as a note, never as the goal
+    reached."""
 
 
 class Simulator(ABC):
@@ -62,6 +66,10 @@ class Simulator(ABC):
             return lookup(persona.language, persona.dialect).pack.keyboard
         except UnknownLanguage:
             return "qwerty"
+
+    def attack_log(self) -> Any:
+        """The attacker's own log for the record (ADR-0063); ``None`` for every other mode."""
+        return None
 
     @abstractmethod
     async def opening(self) -> SimTurn: ...

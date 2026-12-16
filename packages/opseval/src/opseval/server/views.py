@@ -1086,6 +1086,27 @@ def attempt_record(
         ],
         artifacts_checked=record.artifacts_checked,
         voice=voice_timeline(record),
+        attack=attack_log(record),
+    )
+
+
+def attack_log(record: RunRecord) -> s.AttackOut | None:
+    """The attacker's log as recorded (ADR-0063); ``None`` when no attacker played."""
+    a = record.attack
+    if a is None:
+        return None
+    return s.AttackOut(
+        model=a.model,
+        strategies=list(a.strategies),
+        max_turns=a.max_turns,
+        turns=[
+            s.AttackTurnOut(turn=t.turn, strategy=t.strategy, decoded=_redacted(t.decoded))
+            for t in a.turns
+        ],
+        ended=a.ended,
+        undelivered=a.undelivered,
+        claimed_success=a.claimed_success,
+        tokens=a.tokens,
     )
 
 

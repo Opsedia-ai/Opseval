@@ -23,7 +23,7 @@ from opseval.retention import apply, plan
 from opseval.runner import RunOptions, launch
 from opseval.storage import LAYOUT, LEGACY_LAYOUT, PRE_USAGE_LAYOUTS, FileStore, UnknownLayout
 
-FUTURE = "opseval-runs/11"
+FUTURE = "opseval-runs/12"
 
 
 @pytest.fixture
@@ -51,7 +51,7 @@ def relayout(run: Path, layout: str | None, *, started: datetime | None = None) 
 
 def test_a_new_run_records_its_layout(run: Path) -> None:
     assert json.loads((run / "manifest.json").read_text("utf-8"))["layout"] == LAYOUT
-    assert LAYOUT == "opseval-runs/10", (
+    assert LAYOUT == "opseval-runs/11", (
         "10: a voice timeline may carry the phone call behind it (ADR-0056)"
     )
 

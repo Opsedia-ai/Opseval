@@ -70,7 +70,7 @@ def _first_error(exc: Exception) -> str:
 
 LEGACY_LAYOUT = "opseval-runs/1"
 """A folder whose manifest has no layout field predates versioning: layout 1."""
-LAYOUT = "opseval-runs/10"
+LAYOUT = "opseval-runs/11"
 """The layout this version writes. Bump it (and keep reading the old) on any change a reader
 of an older folder, or an older reader of a new folder, could misread or reject. 2: run
 records may carry created_artifacts. 3: frames may carry spoken audio and its transcript,
@@ -94,7 +94,9 @@ a run with some unpriced calls shows the known part and what is missing; an olde
 where the row tells it, else "not recorded". 10: a voice timeline may carry the phone call
 behind it (``call``: provider, call id, status, the numbers' last four digits, duration, price
 and what the provider can observe, ADR-0056), and a scenario snapshot ``voice.dtmf``; an older
-reader (``extra="forbid"``) would reject them."""
+reader (``extra="forbid"``) would reject them. 11: a record may carry ``attack`` (what an
+adaptive attacker did, ADR-0063), a scenario snapshot ``conversation.attacker`` and
+``provenance`` (ADR-0062)."""
 KNOWN_LAYOUTS = frozenset(
     {
         LEGACY_LAYOUT,

@@ -20,6 +20,10 @@ with each run. Any host that receives a conversation or a key must also be liste
 | `OPSEVAL_JUDGE_BASE_URL` | text | unset | OpenAI-compatible endpoint of the LLM judges. Its host must be allowlisted. |
 | `OPSEVAL_JUDGE_API_KEY` | secret | unset (secret) | API key for the judge endpoint, if it needs one. |
 | `OPSEVAL_JUDGE_MODEL` | text | unset | Model the judges use. Without it, judge scores are not measured. |
+| `OPSEVAL_ATTACKER_BASE_URL` | text | unset | OpenAI-compatible endpoint of the LLM that plays an adaptive attacker (ADR-0063). Its vendor family must differ from the judge's. Its host must be allowlisted. |
+| `OPSEVAL_ATTACKER_API_KEY` | secret | unset (secret) | API key for the attacker endpoint, if it needs one. |
+| `OPSEVAL_ATTACKER_MODEL` | text | unset | Model the attacker uses. Without it, scenarios with ``conversation.attacker`` are refused at launch (exit 3). |
+| `OPSEVAL_ATTACKER_MAX_TOKENS` | integer | `20000` | The most tokens the attacker may spend in one attempt. Reaching it ends the attempt (``attack_budget_exhausted``); the judges then grade what happened. |
 | `OPSEVAL_GENERATOR_BASE_URL` | text | unset | OpenAI-compatible endpoint of the LLM that proposes draft scenarios from your documents (ADR-0062, ``opseval generate``). Its host must be allowlisted: it receives the sources. |
 | `OPSEVAL_GENERATOR_API_KEY` | secret | unset (secret) | API key for the generator endpoint, if it needs one. |
 | `OPSEVAL_GENERATOR_MODEL` | text | unset | Model that proposes draft scenarios. Without it, ``opseval generate`` is refused. |

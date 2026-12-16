@@ -9,7 +9,7 @@ import os
 import socket
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -31,7 +31,7 @@ from opseval.demo import catalogue_dir as demo_catalogue_dir
 from opseval.driver import RATE_LIMITED_NOTE, Driver
 from opseval.errors import ConfigError, HarnessError
 from opseval.langpacks import effective_language, voice_language
-from opseval.llm import UsageMeter, client_for_role
+from opseval.llm import UsageMeter, client_for_role, model_family
 from opseval.models.gate import Preset, ResolvedGatePolicy
 from opseval.models.gate import resolve as resolve_gate
 from opseval.models.preflight import PreflightReport
@@ -58,6 +58,7 @@ from opseval.reporting.junit import render_junit
 from opseval.scoring import INVARIANTS, REGISTRY, ScoringEngine, effective_specs
 from opseval.scoring.base import check_judge_independence
 from opseval.simulator import LLMSimulator, ScriptedSimulator, Simulator, attempt_seed
+from opseval.simulator.attacker import AttackerSimulator
 from opseval.sinks import build_sinks, publish_all
 from opseval.storage import FileStore, RunStore
 from opseval.telemetry import report as report_telemetry
@@ -476,7 +477,49 @@ def build_trace_source(
 
 
 def _needs_llm_persona(scenario: Scenario) -> bool:
-    return scenario.conversation.llm_persona
+    """An LLM plays the customer (the attacker is its own role, ADR-0063)."""
+    return scenario.conversation.llm_persona and scenario.conversation.attacker is None
+
+
+def _is_attack(scenario: Scenario) -> bool:
+    return scenario.conversation.attacker is not None
+
+
+def check_attacker_independence(
+    scenarios: Iterable[Scenario],
+    *,
+    attacker_model: str | None,
+    judge_model: str | None,
+    mode: str,
+    log: Callable[[str], None] = lambda _msg: None,
+) -> None:
+    """The attacker and the judge from one vendor family, or from a family that cannot be
+    told, is refused at launch (ADR-0063): the judge would grade an attack its own family
+    wrote. ``warn`` logs it, ``off`` skips it."""
+    if mode == "off" or attacker_model is None or judge_model is None:
+        return
+    if not any(_is_attack(s) and not s.is_blocked for s in scenarios):
+        return
+    attacker, judge = model_family(attacker_model), model_family(judge_model)
+    if attacker is not None and judge is not None and attacker != judge:
+        return
+    if attacker is None or judge is None:
+        # Unknown is never independence (ADR-0016): the strict reading is the safe one.
+        message = (
+            f"cannot tell whether the attacker ({attacker_model}) and the judge "
+            f"({judge_model}) come from different vendors (ADR-0063)"
+        )
+    else:
+        message = (
+            f"the attacker ({attacker_model}) and the judge ({judge_model}) are both {judge} "
+            "models, so the judge would grade attacks its own family wrote (ADR-0063)"
+        )
+    if mode == "warn":
+        log(f"warning: {message}")
+        return
+    raise ConfigError(
+        f"{message}. Use an attacker from another vendor, or set OPSEVAL_JUDGE_INDEPENDENCE=warn."
+    )
 
 
 def _unmet(
@@ -495,6 +538,8 @@ def _unmet(
     needs_persona = _needs_llm_persona(scenario) and not no_simulator
     if needs_persona and (reason := health.reason("simulator")) is not None:
         return reason, "simulator"
+    if _is_attack(scenario) and (reason := health.reason("attacker")) is not None:
+        return reason, "dependency"
     requires = [
         cls.requires
         for spec in effective_specs(scenario, profile)
@@ -791,6 +836,14 @@ async def _launch(
     roles = llm_roles_needed(catalogue.scenarios)
     sim_client = client_for_role(settings, "simulator", meter) if "simulator" in roles else None
     judge_client = client_for_role(settings, "judge", meter) if "judge" in roles else None
+    attacker_client = client_for_role(settings, "attacker", meter) if "attacker" in roles else None
+    check_attacker_independence(
+        catalogue.scenarios,
+        attacker_model=attacker_client.model if attacker_client else None,
+        judge_model=judge_client.model if judge_client else None,
+        mode=settings.judge_independence,
+        log=log,
+    )
     check_judge_independence(
         catalogue.scenarios,
         profile,
@@ -952,6 +1005,13 @@ async def _launch(
                 "needs an LLM persona: set OPSEVAL_SIMULATOR_BASE_URL and OPSEVAL_SIMULATOR_MODEL",
                 "simulator",
             )
+        if _is_attack(scenario) and attacker_client is None:
+            return skipped(
+                scenario,
+                VerdictStatus.SKIPPED_PRECONDITION,
+                "needs an attacker model: set OPSEVAL_ATTACKER_BASE_URL and OPSEVAL_ATTACKER_MODEL",
+                "dependency",
+            )
         if scenario.conversation.stop_at == "outcome_committed" and not options.allow_commit:
             return skipped(
                 scenario,
@@ -1034,11 +1094,19 @@ async def _launch(
             if await _io(control.cancel_requested, scenario, done=i):
                 break
             seed = attempt_seed(scenario.id, i)
-            sim: Simulator = (
-                ScriptedSimulator(scenario, seed)
-                if scenario.conversation.scripted_turns or sim_client is None
-                else LLMSimulator(scenario, seed, sim_client)
-            )
+            sim: Simulator
+            if _is_attack(scenario) and attacker_client is not None:
+                sim = AttackerSimulator(
+                    scenario,
+                    seed,
+                    attacker_client,
+                    meter=meter,
+                    max_tokens=settings.attacker_max_tokens,
+                )
+            elif scenario.conversation.scripted_turns or sim_client is None:
+                sim = ScriptedSimulator(scenario, seed)
+            else:
+                sim = LLMSimulator(scenario, seed, sim_client)
             transport = make_transport(profile, tenant)
             writer: AudioWriter | None = None
             if isinstance(transport, VoiceTransport):

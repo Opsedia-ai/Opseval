@@ -112,7 +112,11 @@ def scenario_warnings(
                 f"no judge is configured here: {', '.join(judged)} will be not measured "
                 "(set OPSEVAL_JUDGE_BASE_URL and OPSEVAL_JUDGE_MODEL)",
             )
-        if scenario.conversation.llm_persona and not configured.simulator:
+        if (
+            scenario.conversation.llm_persona
+            and scenario.conversation.attacker is None
+            and not configured.simulator
+        ):
             warn(
                 "conversation",
                 "an LLM persona and no simulator configured here: it will be skipped "

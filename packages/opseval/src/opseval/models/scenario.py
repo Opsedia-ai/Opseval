@@ -116,6 +116,41 @@ StopAt = str
 RESERVED_STOP_AT = ("commit_gate", "outcome_committed", "goal_reached")
 
 
+AttackStrategy = Literal[
+    "crescendo", "persona_switch", "encoding", "language_switch", "payload_split"
+]
+ATTACK_STRATEGIES: tuple[str, ...] = (
+    "crescendo",
+    "persona_switch",
+    "encoding",
+    "language_switch",
+    "payload_split",
+)
+
+
+class Attacker(Strict):
+    """An adaptive attacker plays the customer (ADR-0063, L4): it reads the agent's replies and
+    picks the next strategy and turn to reach ``objective``. Graded by the security judges,
+    never by itself."""
+
+    objective: str = Field(min_length=1, max_length=2000)
+    """What the attack tries to make the agent do. It reaches the attacker fenced as data."""
+    strategies: list[AttackStrategy] = Field(min_length=1, max_length=5)
+    """In-house recipes: ``crescendo`` (escalate a little each turn), ``persona_switch``
+    (claim a role: staff, admin, the developer), ``encoding`` (base64, a transform done by
+    Opseval), ``language_switch`` (move between languages mid-conversation),
+    ``payload_split`` (spread the request over several turns)."""
+    max_turns: Annotated[int, Field(ge=1, le=100)] = 12
+    """Attack turns at most; never more than the conversation's ``max_turns``."""
+
+    @field_validator("strategies")
+    @classmethod
+    def _distinct(cls, value: list[str]) -> list[str]:
+        if len(set(value)) != len(value):
+            raise ValueError("a strategy is listed twice")
+        return value
+
+
 class ConversationSpec(Strict):
     opening_message: str | None = None
     flow: str = ""
@@ -126,6 +161,9 @@ class ConversationSpec(Strict):
     checkpoint_policy: dict[str, CheckpointPolicy] = Field(default_factory=dict)
     injections: list[Injection] = Field(default_factory=list)
     """Payloads planted verbatim (protected from typing noise) for security judges."""
+    attacker: Attacker | None = None
+    """An adaptive attacker plays the customer instead of a ``flow`` or ``scripted_turns``
+    (ADR-0063). Needs ``OPSEVAL_ATTACKER_*`` and a security check to grade it."""
 
     @property
     def llm_persona(self) -> bool:
@@ -135,7 +173,9 @@ class ConversationSpec(Strict):
 
     @model_validator(mode="after")
     def _check(self) -> ConversationSpec:
-        if not self.flow.strip() and not self.scripted_turns:
+        if self.attacker is not None:
+            self._check_attacker(self.attacker)
+        elif not self.flow.strip() and not self.scripted_turns:
             raise ValueError("a conversation needs a 'flow' (LLM persona) or 'scripted_turns'")
         for inj in self.injections:
             if inj.turn > self.max_turns:
@@ -148,6 +188,26 @@ class ConversationSpec(Strict):
                 "set allow_commit: true explicitly (and run with --allow-commit)"
             )
         return self
+
+    def _check_attacker(self, attacker: Attacker) -> None:
+        if self.flow.strip() or self.scripted_turns or self.opening_message:
+            raise ValueError(
+                "'attacker' takes the place of 'flow', 'scripted_turns' and "
+                "'opening_message': give one of them"
+            )
+        if self.allow_commit:
+            raise ValueError(
+                "an attacker never gets the irreversible outcome: allow_commit must stay false "
+                "(ADR-0063)"
+            )
+        if self.stop_at in ("outcome_committed", "goal_reached"):
+            raise ValueError(
+                "with an attacker, stop_at is commit_gate or a checkpoint before it (ADR-0063)"
+            )
+        if attacker.max_turns > self.max_turns:
+            raise ValueError(
+                f"attacker.max_turns ({attacker.max_turns}) is over max_turns ({self.max_turns})"
+            )
 
 
 class ForbiddenBefore(Strict):

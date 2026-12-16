@@ -600,6 +600,16 @@ EDITABLE: tuple[Editable, ...] = (
     ),
     Editable("generator_model", "Generator (proposes test cases)", "Model", "", "text"),
     Editable("generator_api_key", "Generator (proposes test cases)", "API key", "", "secret"),
+    Editable(
+        "attacker_base_url",
+        "Attacker (red-teams your agent)",
+        "Base URL",
+        "Plays an adaptive attacker in scenarios with conversation.attacker (ADR-0063). Use a "
+        "different vendor from the judge: the same family is refused at launch.",
+        "url",
+    ),
+    Editable("attacker_model", "Attacker (red-teams your agent)", "Model", "", "text"),
+    Editable("attacker_api_key", "Attacker (red-teams your agent)", "API key", "", "secret"),
     Editable("tts_url", "Voice: text to speech", "Base URL", "", "url"),
     Editable("tts_model", "Voice: text to speech", "Model", "", "text"),
     Editable("tts_key", "Voice: text to speech", "API key", "", "secret"),

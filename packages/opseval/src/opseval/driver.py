@@ -29,6 +29,7 @@ from opseval.langpacks import PACK_KEY, effective_language
 from opseval.models.profile import FrameKind, Probe, SutProfile, render_frame
 from opseval.models.record import (
     SCRIPT_EXHAUSTED,
+    AttackLog,
     AudioRef,
     CreatedArtifact,
     FrameRecord,
@@ -49,7 +50,7 @@ from opseval.models.scenario import (
 )
 from opseval.paths import dig
 from opseval.redaction import redact_frame, redact_text, redact_value
-from opseval.simulator import Simulator
+from opseval.simulator import SimTurn, Simulator
 from opseval.transport.base import Session, Transport
 
 T = TypeVar("T")
@@ -335,6 +336,7 @@ class Driver:
         # Exception text can carry a credential (a URL with ?token=…): it is part of the
         # record, so it goes through the same value redaction as the conversation.
         reason = self._scrub(reason) if reason else reason
+        attack = self._attack_log()
         infra = tuple(self._scrub(e) for e in self._infra)
         notes = tuple(self._scrub(n) for n in self._notes)
         return RunRecord(
@@ -368,7 +370,18 @@ class Driver:
             created_artifacts=artifacts,
             artifacts_checked=artifacts_checked,
             voice=session.voice_timeline() if session else None,
+            attack=attack,
         )
+
+    def _attack_log(self) -> AttackLog | None:
+        """The attacker's log, also on a harness failure (ADR-0063); a log that cannot be built
+        is a note, never a lost record."""
+        try:
+            log = self.sim.attack_log()
+        except Exception as exc:  # noqa: BLE001 - a bug here must not lose the record
+            self._notes.append(f"attack log could not be read: {type(exc).__name__}")
+            return None
+        return log if isinstance(log, AttackLog) else None
 
     def _note_rate_limit(self, exc: Exception) -> None:
         """Say so when a rate limit ended the attempt, for ``stop_on_rate_limit``."""
@@ -508,10 +521,18 @@ class Driver:
                 )
             )
 
+    def _check_stop(self, turn: SimTurn) -> None:
+        """A simulator with no turn left to give (the attacker's caps or refusal, ADR-0063)
+        ends the conversation as ``max_turns_exhausted``, never as the goal reached."""
+        if turn.stop:
+            self._notes.append(turn.stop)
+            raise _Stop(TerminalState.MAX_TURNS_EXHAUSTED, f"the simulator stopped: {turn.stop}")
+
     async def _converse(self, session: Session) -> None:
         await self._probe(session)
         turn = await self._simulate(self.sim.opening())
         self._injections += turn.injections
+        self._check_stop(turn)
         await self._send_user(session, turn.text)
         while True:
             ended_by, frame = await self._agent_turn(session)
@@ -520,6 +541,7 @@ class Driver:
                 continue
             turn = await self._simulate(self.sim.next_turn(self.transcript()))
             self._injections += turn.injections
+            self._check_stop(turn)
             if turn.script_exhausted:
                 self._notes.append(SCRIPT_EXHAUSTED)
                 raise _Stop(TerminalState.GOAL_REACHED, "the scripted turns ran out")

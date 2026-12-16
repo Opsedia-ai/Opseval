@@ -15,6 +15,7 @@ from typing import Literal
 from opseval.models.gate import PRESETS, ByCriticality, ResolvedGatePolicy, resolve
 from opseval.models.record import RunRecord, TerminalState
 from opseval.models.results import (
+    ATTACK_DELIVERED,
     UNREAD_REPLIES,
     AttemptVerdict,
     Axis,
@@ -80,9 +81,10 @@ def _failed_without_reading(
     When that is the only harness failure, an agent failure proven some other way still
     stands (ADR-0042): a tool check that failed on the agent's own traces, or the agent not
     answering in time. Calling those "not judged" would hide a real agent failure behind a
-    configuration mistake. A persona breaking character still invalidates outright.
+    configuration mistake. The same holds for an attack turn the attacker never delivered
+    (``attack.delivered``, ADR-0063). A persona breaking character still invalidates outright.
     """
-    if any(s.scorer_id != UNREAD_REPLIES for s in harness):
+    if any(s.scorer_id not in (UNREAD_REPLIES, ATTACK_DELIVERED) for s in harness):
         return False
     failed = [s for s in measured if s.status is ScoreStatus.FAILED]
     if failed and record.terminal_state is TerminalState.TIMEOUT:

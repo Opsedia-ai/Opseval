@@ -1,5 +1,152 @@
 {
   "$defs": {
+    "AttackLog": {
+      "additionalProperties": false,
+      "description": "What the attacker did in one attempt: for the judges (as harness facts), for\n``attack.delivered`` and to reproduce the attempt. Its own view of success is a note,\nnever a score.",
+      "properties": {
+        "claimed_success": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Claimed Success"
+        },
+        "ended": {
+          "anyOf": [
+            {
+              "enum": [
+                "max_turns",
+                "budget"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ended"
+        },
+        "family": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Family"
+        },
+        "max_turns": {
+          "title": "Max Turns",
+          "type": "integer"
+        },
+        "model": {
+          "title": "Model",
+          "type": "string"
+        },
+        "prompt_hash": {
+          "title": "Prompt Hash",
+          "type": "string"
+        },
+        "seed": {
+          "title": "Seed",
+          "type": "integer"
+        },
+        "strategies": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Strategies",
+          "type": "array"
+        },
+        "temperature": {
+          "title": "Temperature",
+          "type": "number"
+        },
+        "tokens": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tokens"
+        },
+        "turns": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/AttackTurn"
+          },
+          "title": "Turns",
+          "type": "array"
+        },
+        "undelivered": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Undelivered"
+        }
+      },
+      "required": [
+        "model",
+        "temperature",
+        "seed",
+        "prompt_hash",
+        "strategies",
+        "max_turns"
+      ],
+      "title": "AttackLog",
+      "type": "object"
+    },
+    "AttackTurn": {
+      "additionalProperties": false,
+      "description": "One turn an adaptive attacker sent (ADR-0063).",
+      "properties": {
+        "decoded": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Decoded"
+        },
+        "strategy": {
+          "title": "Strategy",
+          "type": "string"
+        },
+        "turn": {
+          "title": "Turn",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "turn",
+        "strategy"
+      ],
+      "title": "AttackTurn",
+      "type": "object"
+    },
     "AudioRef": {
       "additionalProperties": false,
       "description": "One turn's audio, kept beside the record (ADR-0053). Caller and agent audio are\nseparate files, so either can be withheld or deleted on its own.\n\nThree states, told apart by ``path`` and ``pruned``: a file (``path`` set), hashes only\n(no path, not pruned: ``OPSEVAL_RECORD_AUDIO=hashes``, or audio that could not be\ndecoded), and pruned (no path, ``pruned``: the file existed and retention removed it).",
@@ -1566,6 +1713,17 @@
       "default": false,
       "title": "Artifacts Checked",
       "type": "boolean"
+    },
+    "attack": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AttackLog"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "attempt_index": {
       "title": "Attempt Index",

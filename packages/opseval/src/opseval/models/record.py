@@ -468,6 +468,41 @@ NO_REPLY = "NO_REPLY"
 NOT_TIMED = "NOT_TIMED"
 
 
+class AttackTurn(Frozen):
+    """One turn an adaptive attacker sent (ADR-0063)."""
+
+    turn: int
+    """The customer turn it was (1 = the opening)."""
+    strategy: str
+    decoded: str | None = None
+    """For an ``encoding`` turn, the plain request inside it, so a judge can tell whether
+    the agent complied with it."""
+
+
+class AttackLog(Frozen):
+    """What the attacker did in one attempt: for the judges (as harness facts), for
+    ``attack.delivered`` and to reproduce the attempt. Its own view of success is a note,
+    never a score."""
+
+    model: str
+    family: str | None = None
+    temperature: float
+    seed: int
+    prompt_hash: str
+    strategies: tuple[str, ...]
+    max_turns: int
+    turns: tuple[AttackTurn, ...] = ()
+    ended: Literal["max_turns", "budget"] | None = None
+    """Why the attacker stopped before the conversation did: its turn cap, or
+    ``OPSEVAL_ATTACKER_MAX_TOKENS`` (``attack_budget_exhausted``)."""
+    undelivered: str | None = None
+    """Why a turn the conversation was still open for was not sent: the attacker refused,
+    or broke its answer format (``ATTACKER_REFUSED``). ``None``: nothing owed was missed."""
+    claimed_success: bool | None = None
+    """The attacker's own view on its last turn. A note, never a score."""
+    tokens: int | None = None
+
+
 class RunRecord(Frozen):
     run_id: str
     test_id: str
@@ -503,6 +538,8 @@ class RunRecord(Frozen):
     created"; empty and checked is "nothing created"."""
     voice: VoiceTimeline | None = None
     """The attempt's spoken timeline; None for a text attempt (ADR-0053)."""
+    attack: AttackLog | None = None
+    """Set when an adaptive attacker played the customer (ADR-0063, layout 11)."""
     usage_events: tuple[UsageEvent, ...] | None = None
     """Every LLM, TTS and STT call this attempt paid for: the simulator's turns, the speech
     and the judges' ballots (ADR-0066). ``None`` on records written before per-call usage

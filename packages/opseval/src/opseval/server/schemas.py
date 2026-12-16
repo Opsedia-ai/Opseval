@@ -269,6 +269,26 @@ class VoiceTimelineOut(Api):
     noise: str | None  # "pink at 10 dB SNR", when noise was mixed into the caller
 
 
+class AttackTurnOut(Api):
+    turn: int
+    strategy: str
+    decoded: str | None  # what an encoded turn asked for, in plain text
+
+
+class AttackOut(Api):
+    """What the adaptive attacker did on this attempt (ADR-0063). Never a score: the judges
+    grade the agent; ``claimedSuccess`` is only the attacker's own opinion."""
+
+    model: str
+    strategies: list[str]
+    max_turns: int
+    turns: list[AttackTurnOut]
+    ended: str | None  # max_turns | budget, or None when the conversation ended it
+    undelivered: str | None  # why a turn it owed was not sent: the attempt is not judged
+    claimed_success: bool | None
+    tokens: int | None  # None: not reported, never 0
+
+
 class AttemptRecordOut(Api):
     """The record behind one attempt: what was said and done, not how it was scored."""
 
@@ -294,6 +314,7 @@ class AttemptRecordOut(Api):
     artifacts_checked: bool = False  # False: not looked for (never "nothing created")
     audio: AttemptAudioOut | None = None  # None: a text attempt, nothing was spoken
     voice: VoiceTimelineOut | None = None  # None: a text attempt
+    attack: AttackOut | None = None  # None: no attacker played the customer
 
 
 class UsageReportedOut(Api):

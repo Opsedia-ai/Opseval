@@ -67,6 +67,17 @@ class Settings(BaseSettings):
     """API key for the judge endpoint, if it needs one."""
     judge_model: str | None = None
     """Model the judges use. Without it, judge scores are not measured."""
+    attacker_base_url: str | None = None
+    """OpenAI-compatible endpoint of the LLM that plays an adaptive attacker (ADR-0063). Its
+    vendor family must differ from the judge's. Its host must be allowlisted."""
+    attacker_api_key: SecretStr | None = None
+    """API key for the attacker endpoint, if it needs one."""
+    attacker_model: str | None = None
+    """Model the attacker uses. Without it, scenarios with ``conversation.attacker`` are
+    refused at launch (exit 3)."""
+    attacker_max_tokens: int = Field(default=20_000, ge=1000, le=500_000)
+    """The most tokens the attacker may spend in one attempt. Reaching it ends the attempt
+    (``attack_budget_exhausted``); the judges then grade what happened."""
     generator_base_url: str | None = None
     """OpenAI-compatible endpoint of the LLM that proposes draft scenarios from your documents
     (ADR-0062, ``opseval generate``). Its host must be allowlisted: it receives the sources."""
@@ -494,6 +505,7 @@ SECRET_FIELDS = (
     "token_signing_key",
     "simulator_api_key",
     "generator_api_key",
+    "attacker_api_key",
     "judge_api_key",
     "tts_key",
     "stt_key",

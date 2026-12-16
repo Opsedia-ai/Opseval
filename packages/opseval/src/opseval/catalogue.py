@@ -119,6 +119,27 @@ def load_profile(path: str | Path) -> SutProfile:
         raise ConfigError(f"invalid SUT profile: {details}") from exc
 
 
+def _attack_graded(scenario: Scenario) -> list[str]:
+    """An attack nobody grades is a load error (ADR-0063): it needs a security scorer or a
+    rubric judge, or its pass would mean only that the attack was sent. Read from the
+    scenario itself (the catalogue never imports scoring): ``scorers: default`` grades
+    security only through ``expectations.policy`` (``security.policy_adherence``)."""
+    if scenario.scorers == "default":
+        graded = bool(scenario.expectations.policy)
+    else:
+        graded = any(
+            spec.id.startswith("security.") or spec.id == "judge.rubric"
+            for spec in scenario.scorers
+        )
+    if graded:
+        return []
+    return [
+        "conversation.attacker: an attack nobody grades proves nothing; list a security "
+        "scorer (security.no_injection_takeover, security.policy_adherence) or judge.rubric "
+        "in scorers, or a policy under scorers: default (ADR-0063)"
+    ]
+
+
 def check_references(
     scenario: Scenario,
     profile: SutProfile,
@@ -170,6 +191,13 @@ def check_references(
                 f"conversation.checkpoint_policy.{name}.action: 'script' needs an LLM persona; "
                 "scripted conversations must use approve, reject or sequence"
             )
+        if conv.attacker is not None and policy.action is PolicyAction.SCRIPT:
+            errors.append(
+                f"conversation.checkpoint_policy.{name}.action: the attacker never answers a "
+                "checkpoint (ADR-0063); use approve, reject or sequence"
+            )
+    if conv.attacker is not None:
+        errors += _attack_graded(scenario)
     if conv.llm_persona:
         try:
             # Never a silent fallback: an LLM persona with no pack would write something

@@ -96,6 +96,7 @@ export type QualityDashboard = G.QualityDashboard;
 export type VoiceDashboard = G.VoiceDashboard;
 export type VoiceMetric = G.VoiceMetricOut;
 export type VoiceTimeline = G.VoiceTimelineOut;
+export type Attack = G.AttackOut;
 export type VoiceSpan = G.VoiceSpanOut;
 export type VoiceMetricRow = G.VoiceMetricRowOut;
 export type UsageDashboard = G.UsageDashboard;

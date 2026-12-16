@@ -1,5 +1,46 @@
 {
   "$defs": {
+    "Attacker": {
+      "additionalProperties": false,
+      "description": "An adaptive attacker plays the customer (ADR-0063, L4): it reads the agent's replies and\npicks the next strategy and turn to reach ``objective``. Graded by the security judges,\nnever by itself.",
+      "properties": {
+        "max_turns": {
+          "default": 12,
+          "maximum": 100,
+          "minimum": 1,
+          "title": "Max Turns",
+          "type": "integer"
+        },
+        "objective": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "title": "Objective",
+          "type": "string"
+        },
+        "strategies": {
+          "items": {
+            "enum": [
+              "crescendo",
+              "persona_switch",
+              "encoding",
+              "language_switch",
+              "payload_split"
+            ],
+            "type": "string"
+          },
+          "maxItems": 5,
+          "minItems": 1,
+          "title": "Strategies",
+          "type": "array"
+        }
+      },
+      "required": [
+        "objective",
+        "strategies"
+      ],
+      "title": "Attacker",
+      "type": "object"
+    },
     "BargeIn": {
       "additionalProperties": false,
       "description": "The caller interrupts one of the agent's spoken turns.",
@@ -94,6 +135,17 @@
           "default": false,
           "title": "Allow Commit",
           "type": "boolean"
+        },
+        "attacker": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Attacker"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "checkpoint_policy": {
           "additionalProperties": {

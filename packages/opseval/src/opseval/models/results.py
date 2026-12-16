@@ -35,6 +35,10 @@ VOICE_INTELLIGIBLE = "voice.intelligible"
 """The always-on check for voice attempts (ADR-0053): agent speech with energy that no STT
 could read, while the STT canary proved Opseval could hear, fails it (output axis)."""
 
+ATTACK_DELIVERED = "attack.delivered"
+"""The always-on harness check for attacker scenarios (ADR-0063): the attacker sent every turn
+it owed. Its failure invalidates the attempt, like :data:`UNREAD_REPLIES`."""
+
 ASR_NO_TRANSCRIPT = "ASR_NO_TRANSCRIPT"
 """The reason code of a text-reading score that could not be measured because Opseval's own
 listening was proven broken on that attempt (ADR-0053)."""

@@ -191,6 +191,24 @@ export interface VoiceTimelineOut {
   noise: string | null;
 }
 
+export interface AttackTurnOut {
+  turn: number;
+  strategy: string;
+  decoded: string | null;
+}
+
+/** What the adaptive attacker did on this attempt (ADR-0063). Never a score: the judges grade the agent; ``claimedSuccess`` is only the attacker's own opinion. */
+export interface AttackOut {
+  model: string;
+  strategies: string[];
+  maxTurns: number;
+  turns: AttackTurnOut[];
+  ended: string | null;
+  undelivered: string | null;
+  claimedSuccess: boolean | null;
+  tokens: number | null;
+}
+
 /** The record behind one attempt: what was said and done, not how it was scored. */
 export interface AttemptRecordOut {
   testId: string;
@@ -215,6 +233,7 @@ export interface AttemptRecordOut {
   artifactsChecked: boolean;
   audio: AttemptAudioOut | null;
   voice: VoiceTimelineOut | null;
+  attack: AttackOut | null;
 }
 
 /** How many answered calls reported each count (ADR-0066). */
