@@ -87,7 +87,9 @@ function ParamInput({ p, value, onChange, onBad }: { p: FormParam; value: unknow
         {(p.choices ?? ["true", "false"]).map((c) => <option key={c} value={c}>{c}</option>)}
       </select>);
   } else if (p.kind === "json" || p.kind === "text_list") {
-    input = <textarea aria-label={p.name} rows={2} value={text} placeholder={unset} onChange={(e) => change(e.target.value)} className={cx(field, "font-mono text-[13px]")} />;
+    // A list is typed as lines (or commas), never as JSON: say so where it is typed.
+    const hint = p.kind === "text_list" ? `${unset}; one per line or separated by commas` : unset;
+    input = <textarea aria-label={p.name} rows={2} value={text} placeholder={hint} onChange={(e) => change(e.target.value)} className={cx(field, "font-mono text-[13px]")} />;
   } else {
     const numeric = p.kind === "integer" || p.kind === "number";
     input = <input aria-label={p.name} type={numeric ? "number" : "text"} min={p.minimum ?? undefined} max={p.maximum ?? undefined} step={p.kind === "number" ? "any" : undefined}

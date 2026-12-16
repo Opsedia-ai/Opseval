@@ -1628,3 +1628,30 @@ def test_flips_are_counted_within_a_suite_only(tmp_path: Path) -> None:
     row = c.get("/api/v1/trend/scenarios").json()["scenarios"][0]
     assert [x["status"] for x in row["cells"]] == ["passed", "failed", "passed", "failed", "failed"]
     assert row["flips"] == 1, "only smoke changed: passed, passed, then failed"
+
+
+async def test_a_run_started_here_is_in_progress_before_its_first_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The console opens the run's page at once; before the runner has written anything, the
+    run must read as in progress (the page keeps waiting), never as an unknown run."""
+    from opseval.server import actions
+
+    class _NotYet:
+        def __init__(self, **_: object) -> None:
+            pass
+
+        def start(self) -> None:  # the run thread has not got going yet
+            pass
+
+    monkeypatch.setattr(actions.threading, "Thread", _NotYet)
+    app, _ = app_for(tmp_path)
+    async with _async_client(app) as http:
+        started = await http.post(
+            "/api/v1/runs", json={"suite": "smoke", "target": "ws://127.0.0.1:1"}
+        )
+        run_id = started.json()["runId"]
+        early = await http.get(f"/api/v1/runs/{run_id}")
+        assert early.status_code == 409 and early.json()["code"] == "RUN_IN_PROGRESS"
+        other = await http.get("/api/v1/runs/20260101T000000Z-000000")
+        assert other.status_code == 404 and other.json()["code"] == "UNKNOWN_RUN"

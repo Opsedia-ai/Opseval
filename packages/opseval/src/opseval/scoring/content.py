@@ -107,6 +107,15 @@ class ContainsParams(_TextParams):
         return self
 
 
+class NotContainsParams(ContainsParams):
+    """``content.not_contains``'s settings: the same fields, every listed string forbidden."""
+
+    all_of: list[Needle] | None = Field(default=None, min_length=1)
+    """Forbidden: none of these may appear (the same as any_of here)."""
+    any_of: list[Needle] | None = Field(default=None, min_length=1)
+    """Forbidden: none of these may appear."""
+
+
 def _contains(record: RunRecord, params: ContainsParams) -> tuple[bool, dict[str, Any]]:
     """What ``content.contains`` decides: (holds, details)."""
 
@@ -202,7 +211,7 @@ class ContentContains(Scorer):
 class ContentNotContains(Scorer):
     id = "content.not_contains"
     axis = Axis.OUTPUT
-    Params = ContainsParams
+    Params = NotContainsParams
     description = (
         "None of the listed text appears (all_of and any_of are both forbidden strings): one of "
         "them in one examined turn fails it, whatever the scope. No text at all is a vacuous "
@@ -211,7 +220,7 @@ class ContentNotContains(Scorer):
 
     async def score(self, record: RunRecord, spec: ScorerSpec, ctx: ScoringContext) -> ScoreResult:
         try:
-            params = ContainsParams.model_validate(spec.params)
+            params = NotContainsParams.model_validate(spec.params)
         except ValidationError as exc:
             return self.infra(spec, _bad(exc))
         details = _forbidden(record, params)

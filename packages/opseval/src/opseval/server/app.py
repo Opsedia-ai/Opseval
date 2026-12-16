@@ -557,6 +557,13 @@ def create_app(
         if failed is not None:
             return views.unrecorded_detail(run_id, failed)
         detail = views.run_detail(ctx.store, _run_id(run_id))  # RunInProgress: 409
+        with ctx.failures_lock:
+            starting = run_id in ctx.launched
+            if detail is not None:
+                ctx.launched.discard(run_id)
+        if detail is None and starting:
+            # Started here a moment ago and nothing written yet: in progress, not unknown.
+            raise views.RunInProgress(run_id, None)
         if detail is None:
             raise actions.ApiError(404, "UNKNOWN_RUN", f"no run {run_id!r}")
         return detail

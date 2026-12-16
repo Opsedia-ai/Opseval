@@ -28,3 +28,11 @@ Then set the simulator and the judge in **Models & keys** (any OpenAI-compatible
 are written to the server's `.env`, never shown again), write scenarios, and start a run.
 `agent.yaml` never holds a secret: the agent's token is **Agent token** in Models & keys
 (`OPSEVAL_STATIC_TOKEN`).
+
+## Try it on a sample agent
+
+`examples/sample-agent/lantern_agent.py` is a small bookshop agent on the OpenAI chat API
+(standard library only). Start it, connect `http://127.0.0.1:8808/v1` here, and follow
+`scripts/demo/README.md`: a test case written in the form, a run, a new build of the agent that
+leaks a customer's address (`--bug leak`), the run that blocks it, and a nightly schedule.
+`node scripts/demo/walkthrough.cjs` does all of it in a browser and records a video.

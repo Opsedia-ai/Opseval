@@ -86,6 +86,9 @@ class ServerContext:
     """Runs that failed while the store could not record it (a storage outage): kept here,
     shown as harness errors, and written to the store as soon as it answers again."""
     failures_lock: threading.Lock = field(default_factory=threading.Lock)
+    launched: set[str] = field(default_factory=set)
+    """Runs this process started whose first file may not be written yet: the console opens
+    a run's page the moment it starts, and must see it as in progress, never as unknown."""
 
     def unrecorded(self) -> dict[str, dict[str, Any]]:
         """The failures the store has not taken yet, after trying once more to write them."""
@@ -290,6 +293,8 @@ def start_run(ctx: ServerContext, body: s.LaunchIn) -> s.LaunchOut:
             log.exception("run %s could not be carried out", run_id)
             record_failure(ctx, run_id, exc)
 
+    with ctx.failures_lock:
+        ctx.launched.add(run_id)
     threading.Thread(target=work, name=f"opseval-run-{run_id}", daemon=True).start()
     return s.LaunchOut(
         accepted=True, run_id=run_id, message=f"run {run_id} started against {target}"
