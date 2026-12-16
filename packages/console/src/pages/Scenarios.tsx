@@ -18,7 +18,7 @@ export default function Scenarios() {
             <Table head={["Scenario", "Difficulty", "Criticality", "Stops at", "Repeats", "Tags"]}>
               {c.scenarios.map((s) => (
                 <tr key={s.id}>
-                  <td className="text-ink"><Link to={`/scenarios/edit?file=${encodeURIComponent(s.file)}`} className="font-medium underline">{s.title}</Link><div><Mono>{s.id}</Mono></div></td>
+                  <td className="text-ink"><Link to={`/scenarios/edit?file=${encodeURIComponent(s.file)}`} className="font-medium underline">{s.title}</Link> <Link to={`/scenarios/form?file=${encodeURIComponent(s.file)}`} className="text-xs text-ink-text underline">form</Link><div><Mono>{s.id}</Mono></div></td>
                   <td><Pill tone={s.difficulty === "high" ? "fail" : "neutral"}>{s.difficulty}</Pill></td>
                   <td><Pill tone={s.criticality === "normal" ? "mute" : "warn"}>{s.criticality}</Pill></td>
                   <td><Mono>{s.stopAt}</Mono>{s.allowCommit && <> <Pill tone="warn">allow_commit</Pill></>}</td>

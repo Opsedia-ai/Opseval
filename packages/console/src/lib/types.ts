@@ -152,3 +152,4 @@ export type LabelMove = G.LabelMoveIn;
 export type Role = G.MemberOut["role"];
 export type Presence = G.Presence;
 export type CompareVerdict = G.Comparison["verdict"];
+export type ScenarioEdit = G.ScenarioEditOut;

@@ -904,6 +904,7 @@ export interface ScenarioDraftIn {
   fileName?: string | null;
   answers?: DraftAnswerIn[];
   checks?: DraftCheckIn[];
+  editing?: string | null;
 }
 
 export interface DraftAnswerOut {
@@ -947,6 +948,14 @@ export interface ScenarioDraftOut {
   fileName: string | null;
   answers: DraftAnswerOut[];
   checks: DraftCheckOut[];
+}
+
+/** An existing scenario opened in the form: the file as it is, and the form's reading of it, or what the form has no field for (then only the YAML editor can change it). */
+export interface ScenarioEditOut {
+  source: ScenarioSourceOut;
+  draft: ScenarioDraftOut | null;
+  kept: string[];
+  unsupported: string[];
 }
 
 /** The YAML a draft becomes, and what the loader says about it. Nothing is written. */

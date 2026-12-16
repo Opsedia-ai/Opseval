@@ -652,3 +652,57 @@ def test_where_a_run_stops_and_how_a_customer_answers_are_the_servers_choices(
     for choice in demo["stopAt"]:
         out = connect(app_for(tmp_path)[0]).post(DRAFT, json=_draft(stopAt=choice["value"]))
         assert out.json()["check"]["ok"], choice
+
+
+# --- opening an existing scenario in the form (phase 3) ----------------------------------
+
+EDIT = "/api/v1/scenarios/edit"
+
+
+@pytest.mark.parametrize(
+    "path", sorted(p.name for p in (catalogue_dir() / "scenarios").rglob("*.yaml"))
+)
+def test_every_demo_scenario_opens_in_the_form_and_keeps_what_it_has_no_field_for(
+    path: str,
+) -> None:
+    """Re-saving the form's reading unchanged is the same scenario: merged back over the file
+    and loaded, it equals the file, field for field."""
+    f = next((catalogue_dir() / "scenarios").rglob(path))
+    draft, kept, unsupported = forms.editable(
+        f.read_text("utf-8"), DEMO, family="x", file_name=path
+    )
+    assert draft is not None and unsupported == []
+    assert "persona.timezone" in kept  # a field the form has no place for, listed
+    raw = yaml.safe_load(f.read_text("utf-8"))
+    body = s.ScenarioDraftIn.model_validate(draft.model_dump())
+    assert Scenario.model_validate(forms.merged(body, DEMO, raw)) == Scenario.model_validate(raw)
+
+
+def test_an_edit_in_the_form_keeps_the_file_s_other_fields_and_saves_with_the_etag(
+    tmp_path: Path,
+) -> None:
+    app, cat = app_for(tmp_path, copy=True, read_only=False)
+    c = connect(app)
+    rel = "scenarios/rf-002-reject-then-approve.yaml"
+    opened = c.get(EDIT, params={"file": rel}).json()
+    assert opened["unsupported"] == [] and opened["draft"]["id"] == "rf-002"
+    assert "conversation.checkpoint_policy.proposal_approval.sequence" in opened["kept"]
+    body = {**opened["draft"], "goal": "A changed goal.", "editing": rel}
+    drafted = c.post(DRAFT, json=body).json()
+    assert drafted["check"]["ok"], drafted["check"]  # its own id is no clash
+    saved = c.put(
+        "/api/v1/scenarios/source",
+        params={"file": rel},
+        json={"text": drafted["yaml"], "etag": opened["source"]["etag"]},
+    )
+    assert saved.status_code == 200, saved.text
+    after = yaml.safe_load((cat / rel).read_text("utf-8"))
+    assert after["goal"] == "A changed goal."
+    assert after["persona"]["timezone"] == "Europe/London"  # kept, though the form has no field
+    assert after["conversation"]["checkpoint_policy"]["proposal_approval"]["action"] == "sequence"
+
+
+def test_a_file_the_form_would_change_is_left_to_the_yaml_editor() -> None:
+    text = "id: [not, a, string]\nname: x\n"
+    draft, _, unsupported = forms.editable(text, DEMO, family="x", file_name="x.yaml")
+    assert draft is None and unsupported

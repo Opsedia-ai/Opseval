@@ -133,6 +133,7 @@ export const api = {
   scenarioById: (id: string) => call<T.ScenarioSource>(`/scenarios/${encodeURIComponent(id)}/source`),
   scenarioForm: () => call<T.ScenarioForm>("/scenarios/form"),
   draftScenario: (body: T.DraftBody) => post<T.Drafted>("/scenarios/draft", body),
+  scenarioEdit: (file: string) => call<T.ScenarioEdit>(`/scenarios/edit?file=${encodeURIComponent(file)}`),
   scenarioFile: (file: string) => call<T.ScenarioSource>(`/scenarios/source?file=${encodeURIComponent(file)}`),
   saveScenarioFile: (file: string, text: string, etag: string) =>
     call<T.ScenarioSource>(`/scenarios/source?file=${encodeURIComponent(file)}`, { method: "PUT", body: JSON.stringify({ text, etag }) }),

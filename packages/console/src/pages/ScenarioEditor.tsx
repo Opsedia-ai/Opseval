@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { Save } from "lucide-react";
+import { ListChecks, Save } from "lucide-react";
 import { api, ApiError } from "../lib/api";
 import type { ScenarioCheck } from "../lib/types";
 import { Expansion, Warnings } from "../components/Warnings";
 import { useApi } from "../lib/useApi";
-import { Callout, Card, CoralButton, Data, Explainer, Mono, Page, PageHeader, Pill } from "../components/ui";
+import { Button, Callout, Card, CoralButton, Data, Explainer, Mono, Page, PageHeader, Pill } from "../components/ui";
 import { useCan } from "../lib/session";
 
 const TEMPLATE = `id: new-001
@@ -84,7 +84,7 @@ export default function ScenarioEditor() {
   return (
     <>
       <PageHeader title={isNew ? "New test case" : "Edit test case"} sub={isNew ? "Written to your catalogue when it is valid." : <Mono>{file}</Mono>}
-        aside={<CoralButton className="bg-ink text-white hover:bg-ink-deep" disabled={readOnly || !verdict?.ok || !canWrite} onClick={() => void save()}><Save size={16} />Save</CoralButton>} />
+        aside={<>{!isNew && <Button to={`/scenarios/form?file=${encodeURIComponent(file)}`}><ListChecks size={16} />Edit in form</Button>}<CoralButton className="bg-ink text-white hover:bg-ink-deep" disabled={readOnly || !verdict?.ok || !canWrite} onClick={() => void save()}><Save size={16} />Save</CoralButton></>} />
       <Page>
         <Explainer><b>The same checks as <Mono>opseval validate</Mono>, as you type:</b> the schema, scorer and checkpoint names against your profile, and ids already used elsewhere. A file is only written when it is valid, and never over a newer version of itself.</Explainer>
         {readOnly && <Callout><b>The built-in demo catalogue is read-only.</b> Start <Mono>opseval serve --catalogue ./my-catalogue</Mono> to edit your own.</Callout>}

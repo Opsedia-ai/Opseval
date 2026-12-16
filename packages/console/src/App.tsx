@@ -72,6 +72,7 @@ function AppRoutes() {
         <Route path="simulator" element={<Simulator />} />
         <Route path="scenarios" element={<Scenarios />} />
         <Route path="scenarios/new" element={<ScenarioForm />} />
+        <Route path="scenarios/form" element={<ScenarioForm />} />
         <Route path="scenarios/new/yaml" element={<ScenarioEditor />} />
         <Route path="scenarios/edit" element={<ScenarioEditor />} />
         <Route path="import" element={<BulkImport />} />

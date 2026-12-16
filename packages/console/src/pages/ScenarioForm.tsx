@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { FileCode, Plus, Save, Trash2 } from "lucide-react";
 import { api, ApiError } from "../lib/api";
-import type { Draft, DraftCheck, Drafted, FormCheck, FormParam, Problem, ScenarioForm as Form } from "../lib/types";
+import type { Draft, DraftCheck, Drafted, FormCheck, FormParam, Problem, ScenarioEdit, ScenarioForm as Form } from "../lib/types";
 import { useApi } from "../lib/useApi";
 import { Warnings } from "../components/Warnings";
 import { AreaPill, Button, Callout, Card, CoralButton, Data, ErrorBox, Explainer, Mono, Page, PageHeader, Pill, cx } from "../components/ui";
@@ -166,11 +166,12 @@ function Problems({ items }: { items: Problem[] }) {
  * server and checked by the loader, and Save goes through the same never-overwrite import as
  * any new file. The result is an ordinary scenario file.
  */
-function Editor({ form }: { form: Form }) {
+function Editor({ form, edit }: { form: Form; edit?: ScenarioEdit }) {
   const canWrite = useCan("catalogue:write");
   const nav = useNavigate();
-  const [template, setTemplate] = useState(form.templates[0]?.id ?? "");
-  const [draft, setDraft] = useState<Draft>(() => form.templates[0].draft);
+  const editing = edit?.source.file;
+  const [template, setTemplate] = useState(edit ? "" : (form.templates[0]?.id ?? ""));
+  const [draft, setDraft] = useState<Draft>(() => (edit?.draft ? { ...edit.draft, editing: edit.source.file } : form.templates[0].draft));
   const [generation, setGeneration] = useState(0); // remounts the inputs that keep their own text
   const [result, setResult] = useState<{ key: string; out: Drafted }>();
   const [draftErr, setDraftErr] = useState<ApiError>();
@@ -227,7 +228,11 @@ function Editor({ form }: { form: Form }) {
     if (!fresh?.check.ok || undecoded.length) return;
     setSaveErr(undefined); setBusy(true);
     try {
-      const file = await api.saveNewScenario(fresh.family, fresh.fileName, fresh.yaml);
+      // An edit saves over its own file through the YAML editor's route, with the version it
+      // opened: a file changed meanwhile is refused (SCENARIO_CHANGED), never overwritten.
+      const file = edit && editing
+        ? (await api.saveScenarioFile(editing, fresh.yaml, edit.source.etag)).file
+        : await api.saveNewScenario(fresh.family, fresh.fileName, fresh.yaml);
       nav(`/scenarios/edit?file=${encodeURIComponent(file)}`);
     } catch (e) { setSaveErr(e as ApiError); }
     setBusy(false);
@@ -237,14 +242,19 @@ function Editor({ form }: { form: Form }) {
 
   return (
     <>
-      <PageHeader title="New test case" sub={<>For profile <Mono>{profile.name}</Mono>. Saved as YAML in your catalogue.</>} aside={<>
-        <Button to="/scenarios/new/yaml"><FileCode size={16} />Write YAML instead</Button>
+      <PageHeader title={editing ? "Edit test case" : "New test case"} sub={editing ? <>Editing <Mono>{editing}</Mono> for profile <Mono>{profile.name}</Mono>.</> : <>For profile <Mono>{profile.name}</Mono>. Saved as YAML in your catalogue.</>} aside={<>
+        <Button to={editing ? `/scenarios/edit?file=${encodeURIComponent(editing)}` : "/scenarios/new/yaml"}><FileCode size={16} />{editing ? "Edit the YAML instead" : "Write YAML instead"}</Button>
         <CoralButton className="bg-ink text-white hover:bg-ink-deep" disabled={form.readOnly || !canWrite || busy || !fresh?.check.ok || undecoded.length > 0} onClick={() => void save()}><Save size={16} />Save</CoralButton></>} />
       <Page>
         <Explainer><b>Fill in the situation; Opseval writes the YAML.</b> The choices come from your profile (its checkpoints and tools) and from the checks Opseval has. What is written is checked exactly as <Mono>opseval validate</Mono> would check it, and saved only when it is valid and does not replace a file.</Explainer>
         {form.readOnly && <Callout><b>The built-in demo catalogue is read-only.</b> You can try the form; to save, start <Mono>opseval serve --catalogue ./my-catalogue</Mono>.</Callout>}
 
-        <Card title="Start from">
+        {edit && edit.kept.length > 0 && (
+          <Callout tone="info"><b>Kept as written in the file:</b> the form has no field for these, so saving leaves them as they are. Change them in the YAML editor.
+            <ul className="mt-2 flex flex-wrap gap-2" aria-label="Kept fields">{edit.kept.map((k) => <li key={k}><Mono>{k}</Mono></li>)}</ul>
+            <p className="mt-2 text-sm">Comments and formatting in the file are rewritten on save.</p>
+          </Callout>)}
+        {!edit && <Card title="Start from">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {form.templates.map((t) => (
               <button key={t.id} type="button" aria-pressed={template === t.id} onClick={() => start(t.id)}
@@ -252,7 +262,7 @@ function Editor({ form }: { form: Form }) {
                 <span className="block font-semibold text-ink">{t.title}</span><span className="mt-1 block text-sm">{t.description}</span>
               </button>))}
           </div>
-        </Card>
+        </Card>}
 
         <div className="grid items-start gap-5 lg:grid-cols-[3fr_2fr]">
           <div key={generation} className="space-y-5">
@@ -387,7 +397,26 @@ function Editor({ form }: { form: Form }) {
   );
 }
 
+/** `/scenarios/form?file=…`: an existing scenario in the form, when the form can hold it. */
+function EditExisting({ form, file }: { form: Form; file: string }) {
+  const res = useApi(() => api.scenarioEdit(file), [file]);
+  return (
+    <Data res={res}>{(edit) => edit.draft ? <Editor form={form} edit={edit} /> : (
+      <>
+        <PageHeader title="Edit test case" sub={<Mono>{file}</Mono>} aside={<Button to={`/scenarios/edit?file=${encodeURIComponent(file)}`}><FileCode size={16} />Open the YAML editor</Button>} />
+        <Page>
+          <Callout><b>The form cannot open this file without changing it.</b> Saving it from the form would change these fields, so edit it as YAML:
+            <ul className="mt-2 list-disc pl-5 text-sm" aria-label="Unsupported fields">{edit.unsupported.map((u) => <li key={u}><Mono>{u}</Mono></li>)}</ul>
+          </Callout>
+        </Page>
+      </>)}
+    </Data>
+  );
+}
+
 export default function ScenarioForm() {
   const res = useApi(api.scenarioForm);
-  return <Data res={res}>{(form) => <Editor form={form} />}</Data>;
+  const [params] = useSearchParams();
+  const file = params.get("file");
+  return <Data res={res}>{(form) => (file ? <EditExisting form={form} file={file} /> : <Editor form={form} />)}</Data>;
 }

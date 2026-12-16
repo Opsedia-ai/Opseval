@@ -117,6 +117,7 @@ ROUTE_NEEDS: dict[tuple[str, str], Need] = {
     ("GET", "/scenarios/form"): Need.READ,
     ("POST", "/scenarios/draft"): Need.CATALOGUE,
     ("GET", "/scenarios/source"): Need.READ,
+    ("GET", "/scenarios/edit"): Need.READ,  # reads a file for the form, writes nothing
     ("PUT", "/scenarios/source"): Need.CATALOGUE,
     ("GET", "/scenarios/{scenario_id}/source"): Need.READ,
     ("POST", "/scenarios/validate"): Need.READ,  # checks text, writes nothing
@@ -775,6 +776,10 @@ def create_app(
     @app.post(f"{API}/scenarios/draft")
     def draft_scenario(body: s.ScenarioDraftIn) -> s.DraftOut:
         return actions.draft(ctx, body)
+
+    @app.get(f"{API}/scenarios/edit")
+    def scenario_edit(file: str) -> s.ScenarioEditOut:
+        return actions.scenario_edit(ctx, file)
 
     @app.get(f"{API}/scenarios/source")
     def scenario_file(file: str) -> s.ScenarioSourceOut:

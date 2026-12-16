@@ -1091,6 +1091,8 @@ class ScenarioDraftIn(ApiIn, _DraftFields):
     answers: Annotated[list[DraftAnswerIn], Field(max_length=50)] = []
     checks: Annotated[list[DraftCheckIn], Field(max_length=50)] = []
     """The checks to run when ``use_default_checks`` is off."""
+    editing: str | None = Field(default=None, max_length=500)
+    """The catalogue file this draft edits: its own id is then no clash."""
 
 
 class DraftAnswerOut(Api, _AnswerFields):
@@ -1106,6 +1108,16 @@ class ScenarioDraftOut(Api, _DraftFields):
 
     answers: list[DraftAnswerOut] = []
     checks: list[DraftCheckOut] = []
+
+
+class ScenarioEditOut(Api):
+    """An existing scenario opened in the form: the file as it is, and the form's reading of
+    it, or what the form has no field for (then only the YAML editor can change it)."""
+
+    source: ScenarioSourceOut
+    draft: ScenarioDraftOut | None
+    kept: list[str]  # fields the form has no place for: saved as they are in the file
+    unsupported: list[str]
 
 
 class DraftOut(Api):
