@@ -231,6 +231,42 @@
       "title": "Difficulty",
       "type": "string"
     },
+    "DtmfPress": {
+      "additionalProperties": false,
+      "description": "The caller presses keys on the phone's keypad (ADR-0055, ADR-0056), at the start of one of\nits turns, before it speaks: an IVR menu choice. ``voice.dtmf_navigation`` checks what the\nagent answered to it.",
+      "properties": {
+        "caller_turn": {
+          "description": "Which caller turn presses the keys (1 = the opening message), before its words.",
+          "maximum": 100,
+          "minimum": 1,
+          "title": "Caller Turn",
+          "type": "integer"
+        },
+        "digits": {
+          "description": "The keys, in order: ``0``-``9``, ``*``, ``#`` and ``A``-``D``.",
+          "pattern": "^[0-9*#A-D]{1,32}$",
+          "title": "Digits",
+          "type": "string"
+        },
+        "expect": {
+          "description": "Words the agent's spoken answer to the press must contain (any one of them, ignoring\ncase), such as the menu option chosen. Empty: any spoken answer will do.",
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Expect",
+          "type": "array"
+        }
+      },
+      "required": [
+        "caller_turn",
+        "digits"
+      ],
+      "title": "DtmfPress",
+      "type": "object"
+    },
     "ExecutionSpec": {
       "additionalProperties": false,
       "properties": {
@@ -785,6 +821,15 @@
           },
           "maxItems": 3,
           "title": "Code Switching",
+          "type": "array"
+        },
+        "dtmf": {
+          "description": "Keys the caller presses, each at the start of one of its turns. Needs a transport that\ncan press keys (the ``dtmf`` capability: ``phone``, or ``audio-ws`` with a DTMF event).",
+          "items": {
+            "$ref": "#/$defs/DtmfPress"
+          },
+          "maxItems": 50,
+          "title": "Dtmf",
           "type": "array"
         },
         "duplex": {

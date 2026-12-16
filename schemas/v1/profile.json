@@ -428,6 +428,78 @@
       "title": "ReconnectConfig",
       "type": "object"
     },
+    "TelephonyConfig": {
+      "additionalProperties": false,
+      "description": "The agent is reached by a phone call (ADR-0056): ``--transport phone``.\n\nOpseval places a call from ``from`` (a number the operator owns, on the provider's account)\nto ``to`` (the agent's test number, which must also be in\n``OPSEVAL_TELEPHONY_ALLOWED_NUMBERS``), and streams the call's audio through the voice\nbridge. The provider's secret (for Twilio, ``OPSEVAL_TWILIO_AUTH_TOKEN``) is a setting, never\npart of the profile.",
+      "properties": {
+        "account_sid": {
+          "anyOf": [
+            {
+              "pattern": "^AC[0-9a-fA-F]{32}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The Twilio account SID (``AC`` and 32 hex digits). Not a secret; the auth token is.",
+          "title": "Account Sid"
+        },
+        "from": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The number the call comes from (E.164), owned by the provider account. Twilio needs it.",
+          "title": "From"
+        },
+        "max_call_seconds": {
+          "default": 600,
+          "description": "The provider ends the call after this long whatever happens (Twilio ``TimeLimit``), so a\nrun that lost track of a call cannot keep paying for it.",
+          "maximum": 14400,
+          "minimum": 30,
+          "title": "Max Call Seconds",
+          "type": "integer"
+        },
+        "options": {
+          "additionalProperties": true,
+          "description": "Provider-specific settings for a plugin. The built-in Twilio provider takes none.",
+          "title": "Options",
+          "type": "object"
+        },
+        "provider": {
+          "default": "twilio",
+          "description": "``twilio`` (built in) or a plugin of the ``opseval.telephony`` group, which must also be\nnamed in ``OPSEVAL_TELEPHONY`` to be loaded.",
+          "pattern": "^[a-z][a-z0-9_-]{0,39}$",
+          "title": "Provider",
+          "type": "string"
+        },
+        "ring_timeout_seconds": {
+          "default": 30,
+          "description": "How long the agent's number may ring before the call is ``no-answer``: the agent's\nfault, like a customer left ringing.",
+          "maximum": 120,
+          "minimum": 5,
+          "title": "Ring Timeout Seconds",
+          "type": "integer"
+        },
+        "to": {
+          "description": "The agent's phone number (E.164). Stored as configured; the record keeps its last four\ndigits only.",
+          "title": "To",
+          "type": "string"
+        }
+      },
+      "required": [
+        "to"
+      ],
+      "title": "TelephonyConfig",
+      "type": "object"
+    },
     "TokenConfig": {
       "additionalProperties": false,
       "description": "Short-lived HS256 bearer tokens signed with ``OPSEVAL_TOKEN_SIGNING_KEY``.",
@@ -751,6 +823,17 @@
       ],
       "default": null,
       "title": "Sut Model"
+    },
+    "telephony": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TelephonyConfig"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "text_field": {
       "default": "text",

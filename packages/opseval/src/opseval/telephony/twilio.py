@@ -165,8 +165,13 @@ class TwilioClient:
     async def _request(
         self, method: str, path: str, data: list[tuple[str, str]] | None = None
     ) -> dict[str, Any]:
+        form: dict[str, list[str]] | None = None
+        if data is not None:  # repeated keys (StatusCallbackEvent) need a list per key
+            form = {}
+            for key, value in data:
+                form.setdefault(key, []).append(value)
         try:
-            response = await self._http.request(method, path, data=data)
+            response = await self._http.request(method, path, data=form)
         except httpx.HTTPError as exc:
             raise TwilioApiError(
                 f"Twilio's API did not answer ({type(exc).__name__})", status=None
@@ -218,7 +223,10 @@ class TwilioClient:
             ("Method", "POST"),
             ("StatusCallback", status_callback),
             ("StatusCallbackMethod", "POST"),
-            *[("StatusCallbackEvent", e) for e in ("initiated", "ringing", "answered", "completed")],
+            *[
+                ("StatusCallbackEvent", e)
+                for e in ("initiated", "ringing", "answered", "completed")
+            ],
             ("Timeout", str(ring_timeout)),
             ("TimeLimit", str(time_limit)),
         ]
@@ -558,7 +566,9 @@ def _check(context: TelephonyContext) -> TelephonyConfig:
     settings = context.settings
     token = settings.twilio_auth_token
     if token is None or not token.get_secret_value():
-        raise ConfigError("a Twilio call needs OPSEVAL_TWILIO_AUTH_TOKEN (the account's auth token)")
+        raise ConfigError(
+            "a Twilio call needs OPSEVAL_TWILIO_AUTH_TOKEN (the account's auth token)"
+        )
     check_url_allowed(settings.twilio_api_url, settings.allowlist(), secure_schemes=("https",))
     check_allowed_number(config, settings)
     check_control_url(settings.voice_gateway_url)
@@ -605,11 +615,12 @@ async def _check_account(transport: TwilioTransport) -> HealthCheck:
             status=CheckStatus.UNAVAILABLE,
             detail=f"the Twilio account is {shown}",
         )
+    sid = transport.config.account_sid
     return HealthCheck(
         name="telephony",
         status=CheckStatus.OK,
-        detail=f"Twilio account ending {transport.config.account_sid[-4:] if transport.config.account_sid else '?'} "
-        f"answered; calls go to {masked(transport.config.to)}",
+        detail=f"Twilio account ending {sid[-4:] if sid else '?'} answered; calls go to "
+        f"{masked(transport.config.to)}",
     )
 
 

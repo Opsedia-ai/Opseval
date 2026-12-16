@@ -98,9 +98,7 @@ class GatewayLink:
         self.token: str | None = None
         self.clock = clock or (lambda: 0.0)
         """Stamps each message on arrival (the attempt's clock), before anyone reads it."""
-        self.events: asyncio.Queue[tuple[float, dict[str, Any]] | TransportClosed] = (
-            asyncio.Queue()
-        )
+        self.events: asyncio.Queue[tuple[float, dict[str, Any]] | TransportClosed] = asyncio.Queue()
         self._reader: asyncio.Task[None] | None = None
         self._replies: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
 

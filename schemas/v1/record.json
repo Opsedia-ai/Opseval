@@ -96,6 +96,136 @@
       "title": "AudioRef",
       "type": "object"
     },
+    "CallInfo": {
+      "additionalProperties": false,
+      "description": "The phone call behind a voice attempt (ADR-0056), as the provider reported it.\n\nPhone numbers are personal data: only their last four digits are kept, never the number.\nA value the provider did not report is ``None``, never 0 (a price is often reported only\nsome time after the call).",
+      "properties": {
+        "answered_ms": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Answered Ms"
+        },
+        "call_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Call Id"
+        },
+        "duration_seconds": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Duration Seconds"
+        },
+        "from_last4": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9]{1,4}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "From Last4"
+        },
+        "observes": {
+          "default": [],
+          "items": {
+            "enum": [
+              "dtmf",
+              "hangup",
+              "transfer"
+            ],
+            "type": "string"
+          },
+          "title": "Observes",
+          "type": "array"
+        },
+        "price": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Price"
+        },
+        "price_unit": {
+          "anyOf": [
+            {
+              "maxLength": 8,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Price Unit"
+        },
+        "provider": {
+          "title": "Provider",
+          "type": "string"
+        },
+        "status": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Status"
+        },
+        "to_last4": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9]{1,4}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "To Last4"
+        }
+      },
+      "required": [
+        "provider"
+      ],
+      "title": "CallInfo",
+      "type": "object"
+    },
     "CreatedArtifact": {
       "additionalProperties": false,
       "description": "Something the agent created during the attempt (FR-REC-01): its kind, its id as the\nagent reported it, and the frame that reported it.",
@@ -1275,6 +1405,17 @@
       "additionalProperties": false,
       "description": "A voice attempt's timeline on its monotonic clock (ADR-0053, ADR-0055).",
       "properties": {
+        "call": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CallInfo"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "codec": {
           "enum": [
             "pcm16",

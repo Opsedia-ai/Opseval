@@ -37,7 +37,7 @@ import re
 import secrets
 import socket
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from http import HTTPStatus
@@ -281,7 +281,7 @@ class Gateway:
             return False
         return any(address in network for network in self.config.proxies)
 
-    def _signed(self, base: str, scope: dict[str, Any], header: str | None, params: Any) -> bool:
+    def _signed(self, base: str, scope: Mapping[str, Any], header: str | None, params: Any) -> bool:
         raw = scope.get("raw_path") or scope.get("path", "").encode("utf-8")
         path = raw.decode("latin-1") if isinstance(raw, bytes) else str(raw)
         query = scope.get("query_string", b"").decode("latin-1")
