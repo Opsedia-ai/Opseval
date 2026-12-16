@@ -1,5 +1,5 @@
 import { NavLink, Outlet } from "react-router-dom";
-import { Activity, BarChart3, ClipboardList, Cog, Coins, DollarSign, FlaskConical, GitCompareArrows, KeyRound, Layers, ListChecks, LogOut, MessageSquare, Mic, Play, PieChart, ShieldCheck, Tag, Timer, Upload } from "lucide-react";
+import { Activity, BarChart3, Cpu, Plug, ClipboardList, Cog, Coins, DollarSign, FlaskConical, GitCompareArrows, KeyRound, Layers, ListChecks, LogOut, MessageSquare, Mic, Play, PieChart, ShieldCheck, Tag, Timer, Upload } from "lucide-react";
 import type { ReactNode } from "react";
 import { api } from "../lib/api";
 import { useSession } from "../lib/session";
@@ -9,6 +9,10 @@ import { Button, Callout, CoralButton, cx } from "./ui";
 
 /** `needs`: shown only when the server grants it (GET /auth/session); the server refuses it anyway. */
 const nav: { heading: string; items: { to: string; label: string; icon: ReactNode; end?: boolean; needs?: Capability }[] }[] = [
+  { heading: "Set up", items: [
+    { to: "/connect", label: "Connect agent", icon: <Plug size={18} /> },
+    { to: "/models", label: "Models & keys", icon: <Cpu size={18} />, needs: "manage" },
+  ] },
   { heading: "Evaluate", items: [
     { to: "/", label: "Runs", icon: <ClipboardList size={18} />, end: true },
     { to: "/runs/new", label: "New run", icon: <Play size={18} />, needs: "runs:start" },

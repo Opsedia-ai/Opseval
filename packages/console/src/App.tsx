@@ -21,6 +21,8 @@ import Scenarios from "./pages/Scenarios";
 import ScenarioEditor from "./pages/ScenarioEditor";
 import ScenarioForm from "./pages/ScenarioForm";
 import Settings from "./pages/Settings";
+import Connect from "./pages/Connect";
+import Models from "./pages/Models";
 import Simulator from "./pages/Simulator";
 import Suites from "./pages/Suites";
 import TokensDashboard from "./pages/TokensDashboard";
@@ -72,6 +74,8 @@ function AppRoutes() {
         <Route path="suites" element={<Suites />} />
         <Route path="checks" element={<Checks />} />
         <Route path="settings" element={<Settings />} />
+        <Route path="connect" element={<Connect />} />
+        <Route path="models" element={<Models />} />
         <Route path="keys" element={<Keys />} />
       </Route>
     </Routes>

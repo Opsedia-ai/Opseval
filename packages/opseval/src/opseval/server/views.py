@@ -879,11 +879,23 @@ def _endpoint(
 
 
 def readiness(
-    settings: Settings, catalogue: Path | None, profile: SutProfile | None
+    settings: Settings,
+    catalogue: Path | None,
+    profile: SutProfile | None,
+    target: str | None = None,
+    transport: str | None = None,
 ) -> list[s.ReadinessItem]:
     """What a run could and could not do right now. Computed once, here."""
     found = load_scenarios(catalogue, profile)
     return [
+        s.ReadinessItem(
+            id="agent",
+            label="Agent",
+            ready=bool(target),
+            detail=f"runs go to {_shown_target(target)} over {transport}"
+            if target
+            else "no agent connected: connect it on the Connect agent page",
+        ),
         s.ReadinessItem(
             id="catalogue",
             label="Catalogue",
@@ -900,7 +912,8 @@ def readiness(
             settings,
             settings.simulator_base_url if settings.simulator_model else None,
             "LLM personas can run",
-            "scripted scenarios only: set OPSEVAL_SIMULATOR_BASE_URL and _MODEL",
+            "scripted scenarios only: set the simulator in Models & keys "
+            "(OPSEVAL_SIMULATOR_BASE_URL and _MODEL)",
         ),
         _endpoint(
             "judge",
@@ -908,7 +921,8 @@ def readiness(
             settings,
             settings.judge_base_url if settings.judge_model else None,
             "LLM judges can run",
-            "LLM judges are not measured: set OPSEVAL_JUDGE_BASE_URL and _MODEL",
+            "LLM judges are not measured: set the judge in Models & keys "
+            "(OPSEVAL_JUDGE_BASE_URL and _MODEL)",
         ),
         s.ReadinessItem(
             id="allowlist",
@@ -916,7 +930,8 @@ def readiness(
             ready=bool(settings.allowlist()),
             detail="hosts allowed: " + ", ".join(sorted(settings.allowlist()))
             if settings.allowlist()
-            else "no host may be contacted, loopback included: set OPSEVAL_ALLOWED_HOSTS",
+            else "no host may be contacted, loopback included: set Allowed hosts in Models & keys "
+            "(OPSEVAL_ALLOWED_HOSTS)",
         ),
         _endpoint(
             "tracing",
@@ -927,6 +942,12 @@ def readiness(
             "Tools checks fall back to frame evidence (degraded) or are not measured",
         ),
     ]
+
+
+def _shown_target(url: str | None) -> str:
+    from opseval.server.connect import shown
+
+    return shown(url) if url else ""
 
 
 class RecordUnreadable(Exception):

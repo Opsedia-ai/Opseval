@@ -432,11 +432,21 @@ def run(
     ] = None,
     *,
     target: Annotated[
-        str, typer.Option("--target", "-t", help="Agent URL (ws://, wss://, http(s)://).")
-    ],
+        Optional[str],  # noqa: UP045
+        typer.Option(
+            "--target",
+            "-t",
+            help="Agent URL (ws://, wss://, http(s)://). Default: the catalogue's agent.yaml "
+            "(written by the console's Connect page).",
+        ),
+    ] = None,
     transport: Annotated[
-        str, typer.Option(help="websocket | http-json | sse | openai-chat | audio-ws | audio-http")
-    ] = "websocket",
+        Optional[str],  # noqa: UP045
+        typer.Option(
+            help="websocket | http-json | sse | openai-chat | audio-ws | audio-http",
+            show_default="agent.yaml's, else websocket",
+        ),
+    ] = None,
     repeats: Annotated[Optional[int], typer.Option(min=1, max=20, help="Override repeats.")] = None,  # noqa: UP045
     allow_commit: Annotated[
         bool, typer.Option(help="Allow scenarios to perform the irreversible outcome.")
@@ -531,9 +541,11 @@ def run(
         settings.tenants_file = str(tenants)
     if lanes is not None:
         settings.lanes = lanes
+    if target is None and server is None:
+        target, transport, profile = _from_agent_file(path, transport, profile)
     options = RunOptions(
         target=target,
-        transport=transport,
+        transport=transport or "websocket",
         profile=profile,
         repeats=repeats,
         allow_commit=allow_commit,
@@ -572,6 +584,35 @@ def run(
         if store is not None:
             store.close()
     raise typer.Exit(code)
+
+
+def _from_agent_file(
+    path: Path, transport: str | None, profile: str | None
+) -> tuple[str, str | None, str | None]:
+    """No ``--target``: the catalogue's ``agent.yaml`` (ADR-0067), so a run reaches the agent
+    the console was connected to, with the profile beside it unless ``--profile`` says
+    otherwise. No file is the old error: a target is required."""
+    from opseval.catalogue import dataset_root, load_connection
+    from opseval.models.connection import CONNECTION_FILE
+
+    root = dataset_root(path)
+    try:
+        connection = load_connection(root)
+    except ConfigError as exc:
+        _config_error(str(exc))
+    if connection is None:
+        _config_error(
+            f"--target is required (no {CONNECTION_FILE} in {root}; the console's Connect page "
+            "writes one)"
+        )
+    if transport is not None and transport != connection.transport:
+        _config_error(
+            f"--transport {transport} but {CONNECTION_FILE} says {connection.transport}: "
+            "pass --target too to reach another agent"
+        )
+    if profile is None and (root / "profile.yaml").is_file():
+        profile = str(root / "profile.yaml")
+    return connection.target, connection.transport, profile
 
 
 def _stop_flags(**flags: object) -> StopPolicy | None:
@@ -1233,6 +1274,14 @@ def serve(
         Optional[str],  # noqa: UP045
         typer.Option(help="Default agent target for runs started from the console."),
     ] = None,
+    transport: Annotated[
+        Optional[str],  # noqa: UP045
+        typer.Option(
+            help="Transport for --target (websocket | http-json | sse | openai-chat | "
+            "audio-ws | audio-http).",
+            show_default="the catalogue's agent.yaml, else websocket",
+        ),
+    ] = None,
     host: Annotated[
         str, typer.Option(help="Bind address. Loopback only (127.0.0.1, ::1 or localhost).")
     ] = "127.0.0.1",
@@ -1375,6 +1424,7 @@ def serve(
             catalogue=root,
             profile=prof,
             target=target,
+            transport=transport,
             read_only=catalogue is None,
             allow_commit=allow_commit,
             access=access,

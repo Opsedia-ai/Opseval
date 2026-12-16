@@ -52,12 +52,13 @@ from opseval.accounts.roles import OPERATOR, Need, Principal, decide
 from opseval.accounts.tokens import same
 from opseval.analytics import AnalyticsStore, FileAnalytics, UnsupportedFilter, UsageFilter
 from opseval.analytics.models import Bucket
-from opseval.catalogue import load_profile
+from opseval.catalogue import load_connection, load_profile
 from opseval.config import Settings
 from opseval.errors import ConfigError, StorageError
+from opseval.models.connection import CONNECTION_FILE, AgentConnection
 from opseval.plugins import load_scorers
 from opseval.server import access as access_mod
-from opseval.server import accounts_api, actions, ci_api, lookup, views
+from opseval.server import accounts_api, actions, ci_api, connect, lookup, views
 from opseval.server import audio as audio_api
 from opseval.server import prices as prices_api
 from opseval.server import schemas as s
@@ -100,6 +101,13 @@ ROUTE_NEEDS: dict[tuple[str, str], Need] = {
     ("GET", "/checks"): Need.READ,
     ("GET", "/readiness"): Need.READ,
     ("GET", "/config"): Need.READ,  # the redacted digest
+    ("GET", "/agent"): Need.READ,
+    ("POST", "/agent/draft"): Need.READ,  # writes nothing
+    ("POST", "/agent/test"): Need.START,  # sends a message to the agent
+    ("PUT", "/agent"): Need.MANAGE,  # where every run goes
+    ("GET", "/settings"): Need.MANAGE,
+    ("PUT", "/settings"): Need.MANAGE,
+    ("POST", "/settings/test-llm"): Need.MANAGE,  # spends a token
     ("GET", "/scenarios/form"): Need.READ,
     ("POST", "/scenarios/draft"): Need.CATALOGUE,
     ("GET", "/scenarios/source"): Need.READ,
@@ -232,6 +240,7 @@ def create_app(
     catalogue: Path | None = None,
     profile: str | Path | None = None,
     target: str | None = None,
+    transport: str | None = None,
     token: str | None = None,
     read_only: bool = False,
     allow_commit: bool = False,
@@ -251,13 +260,15 @@ def create_app(
     elif token is None:
         configured = settings.serve_token
         token = configured.get_secret_value() if configured else secrets.token_urlsafe(24)
+    connection = _saved_connection(catalogue) if target is None else None
     ctx = actions.ServerContext(
         settings=settings,
         store=store or FileStore(settings.reports_dir),
         catalogue=catalogue,
         profile=load_profile(profile) if profile else None,
         profile_path=profile,
-        target=target,
+        target=target or (connection.target if connection else None),
+        transport=transport or (connection.transport if connection else "websocket"),
         read_only=read_only,
         allow_commit=allow_commit,
     )
@@ -687,11 +698,39 @@ def create_app(
 
     @app.get(f"{API}/readiness")
     def readiness() -> list[s.ReadinessItem]:
-        return views.readiness(settings, catalogue, ctx.profile)
+        return views.readiness(settings, catalogue, ctx.profile, ctx.target, ctx.transport)
 
     @app.get(f"{API}/config")
     def config() -> list[s.SettingRow]:
         return views.settings_rows(settings)
+
+    @app.get(f"{API}/agent")
+    def agent() -> s.AgentOut:
+        return connect.agent(ctx)
+
+    @app.post(f"{API}/agent/draft")
+    def agent_draft(body: s.AgentDraftIn) -> s.AgentDraftOut:
+        return connect.draft(body)
+
+    @app.post(f"{API}/agent/test")
+    async def agent_test(body: s.AgentTestIn) -> s.AgentTestOut:
+        return await connect.test(ctx, body)
+
+    @app.put(f"{API}/agent")
+    def save_agent(body: s.AgentSaveIn) -> s.AgentSaveOut:
+        return connect.save(ctx, body)
+
+    @app.get(f"{API}/settings")
+    def editable_settings() -> s.SettingsOut:
+        return connect.settings_view(settings)
+
+    @app.put(f"{API}/settings")
+    def save_settings(body: s.SettingsIn) -> s.SettingsOut:
+        return connect.save_settings(settings, body)
+
+    @app.post(f"{API}/settings/test-llm")
+    async def test_llm(body: s.LlmTestIn) -> s.LlmTestOut:
+        return await connect.test_llm(settings, body)
 
     @app.get(f"{API}/scenarios/form")
     def scenario_form() -> s.FormOut:
@@ -748,6 +787,18 @@ def create_app(
     ci_api.register(app, ctx, access, API)
     check_policies(app)
     return app
+
+
+def _saved_connection(catalogue: Path | None) -> AgentConnection | None:
+    """The catalogue's ``agent.yaml`` (ADR-0067). One that does not load is not used, and
+    the Connect page names why; runs then need a target, as without the file."""
+    if catalogue is None:
+        return None
+    try:
+        return load_connection(catalogue)
+    except ConfigError:
+        log.warning("%s does not load; the console's Connect page says why", CONNECTION_FILE)
+        return None
 
 
 def analytics_for(store: RunStore) -> AnalyticsStore:

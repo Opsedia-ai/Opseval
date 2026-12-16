@@ -4,7 +4,8 @@ import { api } from "../lib/api";
 import { CiOrigin } from "../components/CiOrigin";
 import { ProgressLine } from "../components/Progress";
 import { useApi } from "../lib/useApi";
-import { Button, Card, CoralButton, Count, Data, Explainer, GatePill, Mono, Page, PageHeader, ResultBar, StatePill, Table } from "../components/ui";
+import GetStarted from "../components/GetStarted";
+import { Button, Card, CoralButton, Count, Data, Explainer, GatePill, Page, PageHeader, ResultBar, StatePill, Table } from "../components/ui";
 
 export default function Runs() {
   const runs = useApi(api.runs, [], (r) => (r.some((x) => x.state === "running") ? 2500 : false));
@@ -20,7 +21,7 @@ export default function Runs() {
             <Explainer><b>A run is one execution of a set of scenarios.</b> Only a run where everything passed and was measured is <b>safe to release</b>. A passing gate with something failed, skipped or unmeasured is <b>passed with gaps</b>. Runs Opseval could not carry out are harness errors, never failures.</Explainer>
             <Card className="p-0 [&>div]:p-0">
               {rows.length === 0 ? (
-                <div className="p-10 text-center">No runs yet. <Link to="/runs/new" className="font-semibold">Start one</Link> or run <Mono>opseval demo</Mono>.</div>
+                <GetStarted />
               ) : (
                 <Table head={["Run", "Suite", "State", "Ship gate", "Results", "Passed", "Failed", "Not judged", "Flaky"]}>
                   {rows.map((r) => (

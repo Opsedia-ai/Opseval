@@ -1115,3 +1115,114 @@ export interface LabelProtectIn {
   label: string;
   protected: boolean;
 }
+
+export interface TransportChoice {
+  name: "openai-chat" | "http-json" | "sse" | "websocket" | "audio-ws" | "audio-http";
+  label: string;
+  description: string;
+  schemes: string[];
+  voice: boolean;
+}
+
+export interface AgentOut {
+  transport: "openai-chat" | "http-json" | "sse" | "websocket" | "audio-ws" | "audio-http" | null;
+  target: string | null;
+  source: "agent_file" | "serve_flag" | "none";
+  profileFile: string | null;
+  profileYaml: string | null;
+  profileName: string | null;
+  writable: boolean;
+  tokenSet: boolean;
+  transports: TransportChoice[];
+  scenarioCount: number;
+  problems: string[];
+}
+
+/** The quick setup: a few answers the server turns into profile YAML (ADR-0067). */
+export interface AgentDraftIn {
+  transport: "openai-chat" | "http-json" | "sse" | "websocket" | "audio-ws" | "audio-http";
+  name: string;
+  description?: string;
+  sutModel?: string | null;
+  model?: string;
+  systemPrompt?: string | null;
+  requestTemplate?: string;
+  textField?: string;
+  kindField?: string | null;
+  messageKind?: string | null;
+  errorKind?: string | null;
+  sessionIdField?: string | null;
+  turnEndField?: string | null;
+  turnQuietMs?: number;
+}
+
+export interface AgentDraftOut {
+  yaml: string;
+  problems: string[];
+}
+
+export interface AgentTestIn {
+  transport: "openai-chat" | "http-json" | "sse" | "websocket" | "audio-ws" | "audio-http";
+  target: string;
+  profileYaml: string;
+  message?: string;
+  token?: string | null;
+}
+
+export interface AgentFrame {
+  direction: "sent" | "received";
+  kind: string;
+  text: string | null;
+  raw: string;
+  fields: string[];
+}
+
+export interface AgentTestOut {
+  status: "ok" | "unread" | "no_reply" | "agent_error" | "unreachable" | "config_error" | "reachable";
+  message: string;
+  latencyMs: number | null;
+  reply: string | null;
+  frames: AgentFrame[];
+  hint: string | null;
+}
+
+export interface AgentSaveIn {
+  transport: "openai-chat" | "http-json" | "sse" | "websocket" | "audio-ws" | "audio-http";
+  target: string;
+  profileYaml: string;
+}
+
+export interface AgentSaveOut {
+  agent: AgentOut;
+  warnings: string[];
+}
+
+export interface EditableSetting {
+  key: string;
+  group: string;
+  label: string;
+  help: string;
+  kind: "url" | "text" | "secret" | "number" | "hosts";
+  value: string | null;
+  isSet: boolean;
+  fromEnvironment: boolean;
+}
+
+export interface SettingsOut {
+  file: string | null;
+  settings: EditableSetting[];
+}
+
+export interface SettingsIn {
+  values: Record<string, string | null>;
+}
+
+export interface LlmTestIn {
+  role: "simulator" | "judge";
+}
+
+export interface LlmTestOut {
+  role: string;
+  ok: boolean;
+  detail: string;
+}

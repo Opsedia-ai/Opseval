@@ -1313,3 +1313,149 @@ class LabelMoveOut(Api):
 class LabelProtectIn(ApiIn):
     label: str = Field(min_length=1, max_length=36)
     protected: bool
+
+
+# --- connecting the agent and editing settings from the console (ADR-0067) ---------------
+#
+# The agent's address and protocol (agent.yaml), the profile that reads its frames
+# (profile.yaml), a one-turn test over the real transport, and the settings a person may
+# change from the console. Secrets go to the server and never come back: a secret field is
+# only ever reported as set or not set.
+
+AgentTransport = Literal["openai-chat", "http-json", "sse", "websocket", "audio-ws", "audio-http"]
+AgentSource = Literal["agent_file", "serve_flag", "none"]
+
+
+class TransportChoice(Api):
+    name: AgentTransport
+    label: str
+    description: str
+    schemes: list[str]  # the URL schemes it takes
+    voice: bool  # needs TTS and STT; the one-turn test only checks that it is reachable
+
+
+class AgentOut(Api):
+    transport: AgentTransport | None  # None: no connection yet
+    target: str | None  # shown without user-info or query string
+    source: AgentSource  # where the connection came from
+    profile_file: str | None  # path inside the catalogue, or a builtin:<name>
+    profile_yaml: str | None  # None when the profile is a built-in or unreadable
+    profile_name: str | None
+    writable: bool  # False on the read-only demo catalogue
+    token_set: bool  # OPSEVAL_STATIC_TOKEN or a credential provider is configured
+    transports: list[TransportChoice]
+    scenario_count: int  # scenarios that load with the current profile
+    problems: list[str]  # why agent.yaml or the profile does not load
+
+
+class AgentDraftIn(ApiIn):
+    """The quick setup: a few answers the server turns into profile YAML (ADR-0067)."""
+
+    transport: AgentTransport
+    name: Annotated[str, Field(min_length=1, max_length=100, pattern=r"^[A-Za-z0-9 _.:/-]+$")]
+    description: Annotated[str, Field(max_length=500)] = ""
+    sut_model: Annotated[str | None, Field(max_length=100)] = None
+    # openai-chat
+    model: Annotated[str, Field(min_length=1, max_length=100)] = "default"
+    system_prompt: Annotated[str | None, Field(max_length=4000)] = None
+    # http-json, sse, websocket (and the voice transports' text frames)
+    request_template: Annotated[str, Field(max_length=4000)] = (
+        '{"type": "user_message", "text": "{text}"}'
+    )
+    """The JSON object sent for each customer turn; ``"{text}"`` is where the words go."""
+    text_field: Annotated[str, Field(min_length=1, max_length=100)] = "text"
+    kind_field: Annotated[str | None, Field(max_length=100)] = "type"
+    message_kind: Annotated[str | None, Field(max_length=100)] = "message"
+    error_kind: Annotated[str | None, Field(max_length=100)] = "error"
+    session_id_field: Annotated[str | None, Field(max_length=100)] = None
+    turn_end_field: Annotated[str | None, Field(max_length=100)] = None
+    turn_quiet_ms: Annotated[int, Field(ge=0, le=60_000)] = 800
+
+
+class AgentDraftOut(Api):
+    yaml: str
+    problems: list[str]  # the loader's verdict on the YAML: empty means it loads
+
+
+class AgentTestIn(ApiIn):
+    transport: AgentTransport
+    target: Annotated[str, Field(min_length=1, max_length=2000)]
+    profile_yaml: Annotated[str, Field(min_length=1, max_length=200_000)]
+    message: Annotated[str, Field(min_length=1, max_length=2000)] = (
+        "Hello! What can you help me with?"
+    )
+    token: Annotated[str | None, Field(max_length=8000)] = None
+    """Used for this test only and never stored; blank uses the configured token."""
+
+
+AgentTestStatus = Literal[
+    "ok",  # the agent answered and the profile read its words
+    "unread",  # frames came back, but the profile read no words from them
+    "no_reply",  # the agent did not answer in time: the agent's fault
+    "agent_error",  # the agent answered with an error frame
+    "unreachable",  # the connection failed: not judged, never the agent's fault
+    "config_error",  # the profile, the URL or a setting stops the test before anything is sent
+    "reachable",  # a voice agent: the address answers; speaking to it needs a run
+]
+
+
+class AgentFrame(Api):
+    direction: Literal["sent", "received"]
+    kind: str
+    text: str | None  # the words the profile read; None when it read none
+    raw: str  # the frame as JSON, credentials redacted, cut at 4,000 characters
+    fields: list[str]  # the frame's top-level keys, to help map the reply
+
+
+class AgentTestOut(Api):
+    status: AgentTestStatus
+    message: str
+    latency_ms: float | None  # None: not measured (no reply)
+    reply: str | None
+    frames: list[AgentFrame]
+    hint: str | None  # what to change, when the profile read nothing
+
+
+class AgentSaveIn(ApiIn):
+    transport: AgentTransport
+    target: Annotated[str, Field(min_length=1, max_length=2000)]
+    profile_yaml: Annotated[str, Field(min_length=1, max_length=200_000)]
+
+
+class AgentSaveOut(Api):
+    agent: AgentOut
+    warnings: list[str]  # e.g. scenarios that no longer load with the new profile
+
+
+SettingKind = Literal["url", "text", "secret", "number", "hosts"]
+
+
+class EditableSetting(Api):
+    key: str  # OPSEVAL_* name
+    group: str
+    label: str
+    help: str
+    kind: SettingKind
+    value: str | None  # never a secret's value: None, with is_set telling whether it is set
+    is_set: bool
+    from_environment: bool  # set in the real environment: wins over the file, not editable
+
+
+class SettingsOut(Api):
+    file: str | None  # where console edits are saved; None when the server cannot save them
+    settings: list[EditableSetting]
+
+
+class SettingsIn(ApiIn):
+    values: dict[str, str | None]
+    """``OPSEVAL_*`` name → new value; ``None`` or ``""`` clears it. Only editable keys."""
+
+
+class LlmTestIn(ApiIn):
+    role: Literal["simulator", "judge"]
+
+
+class LlmTestOut(Api):
+    role: str
+    ok: bool
+    detail: str

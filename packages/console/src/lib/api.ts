@@ -143,6 +143,16 @@ export const api = {
   resolveGate: (body: T.GateBody) => post<T.GateView>("/gate/resolve", body),
   readiness: () => call<T.Readiness[]>("/readiness"),
   config: () => call<T.SettingRow[]>("/config"),
+  // Connecting the agent and the settings a person may edit (ADR-0067).
+  agent: () => call<T.Agent>("/agent"),
+  draftAgent: (body: T.AgentDraftBody) => post<T.AgentDrafted>("/agent/draft", body),
+  testAgent: (body: T.AgentTestBody) => post<T.AgentTested>("/agent/test", body),
+  saveAgent: (body: { transport: T.AgentTransport; target: string; profileYaml: string }) =>
+    call<T.AgentSaved>("/agent", { method: "PUT", body: JSON.stringify(body) }),
+  editableSettings: () => call<T.EditableSettings>("/settings"),
+  saveSettings: (values: Record<string, string | null>) =>
+    call<T.EditableSettings>("/settings", { method: "PUT", body: JSON.stringify({ values }) }),
+  testLlm: (role: "simulator" | "judge") => post<T.LlmTested>("/settings/test-llm", { role }),
   rehearse: (scenarioId: string, transcript: T.Turn[]) => post<T.Rehearsal>("/simulator/rehearse", { scenarioId, transcript }),
   startRun: (body: T.LaunchBody) => post<T.Launched>("/runs", body),
   cancelRun: (id: string) => post<T.Cancelled>(`/runs/${encodeURIComponent(id)}/cancel`, {}),

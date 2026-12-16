@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { Play } from "lucide-react";
 import { api, ApiError } from "../lib/api";
 import { useApi } from "../lib/useApi";
@@ -18,6 +18,7 @@ export default function NewRun() {
   const catalogue = useApi(api.scenarios);
   const readiness = useApi(api.readiness);
   const health = useApi(api.health);
+  const agent = useApi(api.agent);
   const commitAllowed = health.data?.allowCommit === true;
   const [suite, setSuite] = useState("");
   const [picked, setPicked] = useState<string[]>([]);
@@ -47,9 +48,12 @@ export default function NewRun() {
         <Explainer><b>What happens when you press start.</b> For each scenario the simulator opens a real conversation with the agent, plays the customer to the end and records everything. Each scenario repeats, because passing once proves nothing. Then every recording is scored.</Explainer>
         <div className="grid gap-5 lg:grid-cols-[3fr_2fr]">
           <div className="space-y-5">
-            <Card title="Agent under test">
-              <label className={lab}>Target</label>
-              <input className={input} value={target} onChange={(e) => setTarget(e.target.value)} placeholder="ws://localhost:8765  (blank uses the server's --target)" />
+            <Card title="Agent under test" aside={<Link to="/connect" className="text-sm font-semibold underline">Connect agent</Link>}>
+              {agent.data?.target
+                ? <p className="mb-3 text-ink">Connected: <Mono>{agent.data.target}</Mono> over <Mono>{agent.data.transport}</Mono>{agent.data.profileName && <> with profile <Mono>{agent.data.profileName}</Mono></>}.</p>
+                : <Callout>No agent connected yet. <Link to="/connect" className="font-semibold underline">Connect your agent</Link> first, or give a WebSocket target below.</Callout>}
+              <label className={lab}>Target (override)</label>
+              <input className={input} value={target} onChange={(e) => setTarget(e.target.value)} placeholder="blank uses the connected agent" />
             </Card>
             <Card title="What to run">
               <label className={lab}>Suite</label>

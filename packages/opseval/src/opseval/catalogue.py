@@ -16,6 +16,7 @@ from pydantic import BaseModel, ValidationError
 from opseval.datasets import Expansion, Limits, case_label, expand
 from opseval.errors import ConfigError
 from opseval.langpacks import UnknownLanguage, effective_language, lookup, script_expectation
+from opseval.models.connection import CONNECTION_FILE, AgentConnection
 from opseval.models.gate import GatePolicy
 from opseval.models.profile import SutProfile
 from opseval.models.scenario import (
@@ -66,6 +67,22 @@ def _problems_from(path: Path, exc: ValidationError) -> list[LoadProblem]:
         loc = ".".join(str(p) for p in err["loc"])
         out.append(LoadProblem(str(path), loc, err["msg"]))
     return out
+
+
+def load_connection(root: str | Path) -> AgentConnection | None:
+    """The catalogue's ``agent.yaml`` (ADR-0067): where its agent is and which transport
+    carries it, or ``None`` when the catalogue has none. A file that exists but does not
+    load is a :class:`ConfigError`, never ignored: a run would otherwise reach some other
+    agent than the one the console was connected to."""
+    path = Path(root) / CONNECTION_FILE
+    if not path.is_file():
+        return None
+    data = _read_yaml(path)
+    try:
+        return AgentConnection.model_validate(data)
+    except ValidationError as exc:
+        details = "; ".join(str(x) for x in _problems_from(path, exc))
+        raise ConfigError(f"invalid {CONNECTION_FILE}: {details}") from exc
 
 
 BUILTIN_PREFIX = "builtin:"

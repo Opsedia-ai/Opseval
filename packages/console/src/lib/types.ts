@@ -121,3 +121,17 @@ export type KeyCreated = G.KeyCreatedOut;
 export type KeyScope = G.KeyIn["scopes"][number];
 export type Member = G.MemberOut;
 export type MemberBody = G.MemberIn;
+
+/** Connecting the agent and editing settings from the console (ADR-0067). */
+export type Agent = G.AgentOut;
+export type AgentTransport = G.TransportChoice["name"];
+export type TransportChoice = G.TransportChoice;
+export type AgentDraftBody = G.AgentDraftIn;
+export type AgentDrafted = G.AgentDraftOut;
+export type AgentTestBody = G.AgentTestIn;
+export type AgentTested = G.AgentTestOut;
+export type AgentFrame = G.AgentFrame;
+export type AgentSaved = G.AgentSaveOut;
+export type EditableSetting = G.EditableSetting;
+export type EditableSettings = G.SettingsOut;
+export type LlmTested = G.LlmTestOut;

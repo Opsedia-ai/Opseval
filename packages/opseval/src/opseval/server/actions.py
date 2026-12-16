@@ -73,6 +73,9 @@ class ServerContext:
     profile: SutProfile | None = None
     profile_path: str | Path | None = None
     target: str | None = None
+    transport: str = "websocket"
+    """The transport runs started from the console use: ``agent.yaml``'s, ``serve
+    --transport``, or WebSocket (ADR-0067)."""
     read_only: bool = False
     """The catalogue may not be edited: the built-in demo lives inside the installed
     package, and writing there would corrupt it (or fail on a read-only install)."""
@@ -268,6 +271,7 @@ def start_run(ctx: ServerContext, body: s.LaunchIn) -> s.LaunchOut:
     run_id = new_run_id()
     options = RunOptions(
         target=target,
+        transport=ctx.transport,
         profile=ctx.profile_path,
         repeats=body.repeats,
         allow_commit=body.allow_commit and ctx.allow_commit,

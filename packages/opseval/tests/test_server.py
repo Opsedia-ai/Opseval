@@ -336,7 +336,7 @@ def test_readiness_says_what_is_limited(client: TestClient) -> None:
     items = {i["id"]: i for i in client.get("/api/v1/readiness").json()}
     assert items["catalogue"]["ready"] is True
     assert items["judge"]["ready"] is False and "OPSEVAL_JUDGE" in items["judge"]["detail"]
-    assert set(items) == {"catalogue", "simulator", "judge", "allowlist", "tracing"}
+    assert set(items) == {"agent", "catalogue", "simulator", "judge", "allowlist", "tracing"}
 
 
 def test_an_llm_host_that_is_not_allowlisted_is_not_ready(tmp_path: Path) -> None:
