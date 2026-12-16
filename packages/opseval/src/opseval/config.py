@@ -87,6 +87,9 @@ class Settings(BaseSettings):
     """Model that proposes draft scenarios. Without it, ``opseval generate`` is refused."""
     generator_max_tokens: int = Field(default=6000, ge=500, le=64_000)
     """The most tokens one generator call may write, so one request has a bounded cost."""
+    scheduler: bool = True
+    """``opseval serve`` runs the catalogue's ``schedules.yaml`` (ADR-0064). Only one process
+    per catalogue does (a lock file); set false to leave scheduling to another process."""
     simulator_timeout_seconds: float = Field(default=300.0, gt=0)
     """The most one simulator call (an opening, a reply, a checkpoint decision) may take.
     Simulator time is off the agent's clock; overrunning this is a harness error."""

@@ -5,7 +5,7 @@ import { CiOrigin } from "../components/CiOrigin";
 import { ProgressLine } from "../components/Progress";
 import { useApi } from "../lib/useApi";
 import GetStarted from "../components/GetStarted";
-import { Button, Card, CoralButton, Count, Data, Explainer, GatePill, Page, PageHeader, ResultBar, StatePill, Table } from "../components/ui";
+import { Button, Card, CoralButton, Count, Data, Explainer, GatePill, Page, Pill, PageHeader, ResultBar, StatePill, Table } from "../components/ui";
 
 export default function Runs() {
   const runs = useApi(api.runs, [], (r) => (r.some((x) => x.state === "running") ? 2500 : false));
@@ -28,7 +28,7 @@ export default function Runs() {
                     <tr key={r.id}>
                       <td><Link to={`/runs/${r.id}`} className="font-mono text-[13px] font-medium underline">{r.id}</Link>
                         <div className="text-xs">{r.startedAt ? new Date(r.startedAt).toLocaleString() : ""}</div>
-                        <CiOrigin run={r} /></td>
+                        <CiOrigin run={r} />{r.schedule && <span className="ml-1"><Pill tone="mute">scheduled: {r.schedule}</Pill></span>}</td>
                       <td className="text-ink">{r.suite}</td>
                       <td><StatePill state={r.state} /></td>
                       <td title={r.error ?? undefined}><GatePill gate={r.gate} />{r.error && <div className="mt-1 max-w-64 truncate text-xs">{r.error}</div>}</td>

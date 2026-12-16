@@ -1,5 +1,5 @@
 import { NavLink, Outlet } from "react-router-dom";
-import { Activity, Archive, Tags, Users, BarChart3, Cpu, Plug, ClipboardList, Cog, Coins, DollarSign, FlaskConical, GitCompareArrows, KeyRound, Layers, ListChecks, LogOut, MessageSquare, Mic, Play, PieChart, ShieldCheck, Tag, Sparkles, Timer, Upload } from "lucide-react";
+import { Activity, Archive, CalendarClock, Tags, Users, BarChart3, Cpu, Plug, ClipboardList, Cog, Coins, DollarSign, FlaskConical, GitCompareArrows, KeyRound, Layers, ListChecks, LogOut, MessageSquare, Mic, Play, PieChart, ShieldCheck, Tag, Sparkles, Timer, Upload } from "lucide-react";
 import type { ReactNode } from "react";
 import { api } from "../lib/api";
 import { useSession } from "../lib/session";
@@ -45,6 +45,7 @@ const nav: { heading: string; items: { to: string; label: string; icon: ReactNod
     { to: "/members", label: "Members", icon: <Users size={18} />, needs: "manage", accounts: true },
     { to: "/labels", label: "Versions & labels", icon: <Tags size={18} />, accounts: true },
     { to: "/keys", label: "API keys", icon: <KeyRound size={18} />, needs: "manage" },
+    { to: "/schedules", label: "Schedules", icon: <CalendarClock size={18} /> },
     { to: "/retention", label: "Retention", icon: <Archive size={18} />, needs: "manage" },
   ] },
 ];

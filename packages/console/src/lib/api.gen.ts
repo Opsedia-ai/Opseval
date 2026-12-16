@@ -54,6 +54,7 @@ export interface RunSummary {
   progress: RunProgress | null;
   origin: "ci" | null;
   ci: CiOut | null;
+  schedule: string | null;
 }
 
 export interface ScoreOut {
@@ -1446,4 +1447,71 @@ export interface DraftFileIn {
 
 export interface AcceptedOut {
   file: string;
+}
+
+export interface ScheduleIn {
+  id: string;
+  cron: string;
+  suite: string;
+  timezone?: string;
+  repeats?: number | null;
+  enabled?: boolean;
+}
+
+export interface SchedulesIn {
+  gapHours?: number;
+  schedules: ScheduleIn[];
+}
+
+export interface ScheduleEventOut {
+  at: string;
+  schedule: string;
+  kind: "started" | "skipped_previous_running" | "refused" | "finished" | "lost";
+  slot: string | null;
+  runId: string | null;
+  exitCode: number | null;
+  detail: string | null;
+}
+
+export interface ScheduleOut {
+  id: string;
+  cron: string;
+  suite: string;
+  timezone: string;
+  repeats: number | null;
+  enabled: boolean;
+  nextRunAt: string | null;
+  running: string | null;
+  last: ScheduleEventOut | null;
+}
+
+/** Whether this process runs the schedules. ``elsewhere``: another ``opseval serve`` on the same catalogue holds the scheduler. ``off``: started with the scheduler off. ``read_only``: the built-in demo catalogue. ``no_catalogue``: nothing to schedule. */
+export interface SchedulerOut {
+  state: "running" | "elsewhere" | "off" | "read_only" | "no_catalogue" | "failing";
+  detail: string | null;
+  lastTickAt: string | null;
+}
+
+export interface SchedulesOut {
+  scheduler: SchedulerOut;
+  gapHours: number;
+  schedules: ScheduleOut[];
+  suites: string[];
+}
+
+export interface AlertOut {
+  at: string;
+  schedule: string;
+  kind: "agent_regression" | "monitoring_gap";
+  message: string;
+  runId: string | null;
+  baselineRunId: string | null;
+  count: number | null;
+  of: number | null;
+  scenarios: string[];
+}
+
+export interface ScheduleHistoryOut {
+  events: ScheduleEventOut[];
+  alerts: AlertOut[];
 }

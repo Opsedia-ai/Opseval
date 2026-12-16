@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Comparison, RunSummary } from "../lib/types";
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
-const run = (id: string): RunSummary => ({ id, suite: "smoke", startedAt: null, state: "finished", gate: "safe", passed: 1, failed: 0, unjudged: 0, flaky: 0, error: null, progress: null, origin: null, ci: null });
+const run = (id: string): RunSummary => ({ id, suite: "smoke", startedAt: null, state: "finished", gate: "safe", passed: 1, failed: 0, unjudged: 0, flaky: 0, error: null, progress: null, origin: null, ci: null, schedule: null });
 
 describe("comparing runs", () => {
   afterEach(() => vi.unstubAllGlobals());

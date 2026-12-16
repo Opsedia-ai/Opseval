@@ -90,6 +90,7 @@ class RunSummary(Api):
     progress: RunProgress | None = None  # only while running
     origin: Literal["ci"] | None = None  # None: started here, or from a folder
     ci: CiOut | None = None  # set when origin is "ci"
+    schedule: str | None = None  # the schedule that started it (ADR-0064); None: a person or CI
 
 
 class ScoreOut(Api):
@@ -1714,3 +1715,76 @@ class DraftFileIn(ApiIn):
 
 class AcceptedOut(Api):
     file: str
+
+
+# --- schedules (ADR-0064, L5) -----------------------------------------------------------------
+
+
+class ScheduleIn(ApiIn):
+    id: Annotated[str, Field(min_length=1, max_length=63)]
+    cron: Annotated[str, Field(min_length=1, max_length=200)]
+    suite: Annotated[str, Field(min_length=1, max_length=100)]
+    timezone: Annotated[str, Field(min_length=1, max_length=64)] = "UTC"
+    repeats: Repeats | None = None
+    enabled: bool = True
+
+
+class SchedulesIn(ApiIn):
+    gap_hours: Annotated[int, Field(ge=1, le=720)] = 24
+    schedules: Annotated[list[ScheduleIn], Field(max_length=50)]
+
+
+class ScheduleEventOut(Api):
+    at: str
+    schedule: str
+    kind: Literal["started", "skipped_previous_running", "refused", "finished", "lost"]
+    slot: str | None
+    run_id: str | None
+    exit_code: int | None
+    detail: str | None
+
+
+class ScheduleOut(Api):
+    id: str
+    cron: str
+    suite: str
+    timezone: str
+    repeats: int | None
+    enabled: bool
+    next_run_at: str | None  # None: paused
+    running: str | None  # the run it started that is still going
+    last: ScheduleEventOut | None
+
+
+class SchedulerOut(Api):
+    """Whether this process runs the schedules. ``elsewhere``: another ``opseval serve`` on the
+    same catalogue holds the scheduler. ``off``: started with the scheduler off. ``read_only``:
+    the built-in demo catalogue. ``no_catalogue``: nothing to schedule."""
+
+    state: Literal["running", "elsewhere", "off", "read_only", "no_catalogue", "failing"]
+    detail: str | None
+    last_tick_at: str | None
+
+
+class SchedulesOut(Api):
+    scheduler: SchedulerOut
+    gap_hours: int
+    schedules: list[ScheduleOut]
+    suites: list[str]  # what a schedule may run
+
+
+class AlertOut(Api):
+    at: str
+    schedule: str
+    kind: Literal["agent_regression", "monitoring_gap"]
+    message: str
+    run_id: str | None
+    baseline_run_id: str | None
+    count: int | None
+    of: int | None
+    scenarios: list[str]
+
+
+class ScheduleHistoryOut(Api):
+    events: list[ScheduleEventOut]  # newest first
+    alerts: list[AlertOut]  # newest first

@@ -28,6 +28,7 @@ with each run. Any host that receives a conversation or a key must also be liste
 | `OPSEVAL_GENERATOR_API_KEY` | secret | unset (secret) | API key for the generator endpoint, if it needs one. |
 | `OPSEVAL_GENERATOR_MODEL` | text | unset | Model that proposes draft scenarios. Without it, ``opseval generate`` is refused. |
 | `OPSEVAL_GENERATOR_MAX_TOKENS` | integer | `6000` | The most tokens one generator call may write, so one request has a bounded cost. |
+| `OPSEVAL_SCHEDULER` | bool | `True` | ``opseval serve`` runs the catalogue's ``schedules.yaml`` (ADR-0064). Only one process per catalogue does (a lock file); set false to leave scheduling to another process. |
 | `OPSEVAL_SIMULATOR_TIMEOUT_SECONDS` | number | `300.0` | The most one simulator call (an opening, a reply, a checkpoint decision) may take. Simulator time is off the agent's clock; overrunning this is a harness error. |
 | `OPSEVAL_JUDGE_CONCURRENCY` | integer | `4` | How many judge ballots may be in flight at once. |
 | `OPSEVAL_JUDGE_INDEPENDENCE` | `error` \| `warn` \| `off` | `error` | What to do when a judge and the model it grades share a vendor family (ADR-0016). ``error`` refuses the run at launch (exit 3), ``warn`` scores but marks the results degraded, ``off`` skips the check. |

@@ -163,3 +163,11 @@ export type Role = G.MemberOut["role"];
 export type Presence = G.Presence;
 export type CompareVerdict = G.Comparison["verdict"];
 export type ScenarioEdit = G.ScenarioEditOut;
+// Schedules (ADR-0064, L5).
+export type Schedules = G.SchedulesOut;
+export type ScheduleRow = G.ScheduleOut;
+export type ScheduleBody = G.SchedulesIn;
+export type ScheduleEntry = G.ScheduleIn;
+export type ScheduleHistory = G.ScheduleHistoryOut;
+export type ScheduleEvent = G.ScheduleEventOut;
+export type ScheduleAlert = G.AlertOut;

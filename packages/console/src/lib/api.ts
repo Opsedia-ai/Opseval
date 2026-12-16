@@ -175,6 +175,10 @@ export const api = {
   calibrate: (run: string, body: T.CalibrateBody) => post<T.Calibration>(`/runs/${encodeURIComponent(run)}/calibrate`, body),
   retention: (days?: number) => call<T.Retention>(`/retention${days ? `?olderThanDays=${days}` : ""}`),
   prune: (body: T.PruneBody) => post<T.Pruned>("/retention/prune", body),
+  // Schedules (ADR-0064): runs on a cron, and the two kinds of alert.
+  schedules: () => call<T.Schedules>("/schedules"),
+  saveSchedules: (body: T.ScheduleBody) => call<T.Schedules>("/schedules", { method: "PUT", body: JSON.stringify(body) }),
+  scheduleHistory: () => call<T.ScheduleHistory>("/schedules/history"),
   // Generated test cases (ADR-0062): drafts under drafts/, accepted by a person.
   drafts: () => call<T.GeneratedDraft[]>("/scenarios/drafts"),
   generate: (body: T.GenerateBody) => post<T.Generated>("/scenarios/generate", body),

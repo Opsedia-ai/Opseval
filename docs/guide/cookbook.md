@@ -51,6 +51,34 @@ scorers:
   - {id: security.policy_adherence, threshold: 1.0}
 ```
 
+## Run a suite on a schedule
+
+Open **Schedules** in the console, pick a suite and how often it runs (a preset or a five-field
+cron, in the time zone you choose), and add it. It is saved to `schedules.yaml` at the
+catalogue root, which you can also edit by hand:
+
+```yaml
+gap_hours: 24
+schedules:
+  - id: nightly-smoke
+    cron: "0 2 * * *"
+    suite: smoke
+    timezone: Africa/Cairo
+```
+
+`opseval serve` runs the schedules while it is up, against the agent you connected. A
+scheduled run is an ordinary run with the commit guard on (a schedule has no `allow_commit`),
+and the runs list marks it with its schedule. After an outage a missed schedule runs once, not
+once per slot it missed; a slot whose previous run is still going is recorded as skipped. Only
+one server process per catalogue runs the schedules (`.opseval/scheduler.lock`); set
+`OPSEVAL_SCHEDULER=false` on the others.
+
+Two kinds of alert are kept apart on the Schedules page. An **agent regression** is a scenario
+that passed in the schedule's previous judged run and fails now, both judged, with the count it
+is based on. A **monitoring gap** is no fully judged run for longer than `gap_hours`: a run
+Opseval could not judge, a scenario not measured, a slot that was skipped or could not start.
+A harness problem is never reported as a regression. Opseval never rolls anything back.
+
 ## Red-team your agent with an adaptive attacker
 
 Planted injections send a fixed payload. An attacker reads the agent's replies and keeps

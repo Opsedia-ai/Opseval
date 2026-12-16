@@ -66,6 +66,7 @@ from opseval.server import (
     generation,
     lookup,
     operations,
+    schedules,
     views,
 )
 from opseval.server import audio as audio_api
@@ -114,6 +115,9 @@ ROUTE_NEEDS: dict[tuple[str, str], Need] = {
     ("POST", _RUN + "/rescore"): Need.START,  # spends the judge's budget, writes a re-score
     ("GET", _RUN + "/calibration"): Need.READ,
     ("POST", _RUN + "/calibrate"): Need.READ,  # compares, writes nothing
+    ("GET", "/schedules"): Need.READ,
+    ("PUT", "/schedules"): Need.MANAGE,  # spends money without a person at the keyboard
+    ("GET", "/schedules/history"): Need.READ,
     ("GET", "/retention"): Need.MANAGE,
     ("POST", "/retention/prune"): Need.MANAGE,
     ("GET", "/agent"): Need.READ,
@@ -296,11 +300,15 @@ def create_app(
 
     # No unauthenticated /docs or /openapi.json: the schema lives under /api, behind the
     # same authorization as every other route.
+    scheduler = schedules.SchedulerThread(ctx)
+
     @contextlib.asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        scheduler.start()
         try:
             yield
         finally:
+            scheduler.stop()
             # The server's own store (server mode): its connections and loop go with it.
             close = getattr(ctx.store, "close", None)
             if close_store and callable(close):
@@ -539,7 +547,9 @@ def create_app(
     @app.get(f"{API}/runs")
     def runs() -> list[s.RunSummary]:
         failed = ctx.unrecorded()  # first: a failure written now is listed by the store
-        return views.with_unrecorded(views.list_runs(ctx.store), failed)
+        rows = views.with_unrecorded(views.list_runs(ctx.store), failed)
+        by = schedules.started_by(ctx)
+        return [r.model_copy(update={"schedule": by.get(r.id)}) if r.id in by else r for r in rows]
 
     @app.get(API + "/runs/{run_id}")
     def run(run_id: str) -> s.RunDetail:
@@ -742,6 +752,18 @@ def create_app(
     @app.post(API + "/runs/{run_id}/calibrate")
     def calibrate_run(run_id: str, body: s.CalibrateIn) -> s.CalibrationOut:
         return operations.calibrate(ctx, _run_id(run_id), body)
+
+    @app.get(f"{API}/schedules")
+    def schedules_get() -> s.SchedulesOut:
+        return schedules.get(ctx, scheduler)
+
+    @app.put(f"{API}/schedules")
+    def schedules_put(body: s.SchedulesIn) -> s.SchedulesOut:
+        return schedules.put(ctx, scheduler, body)
+
+    @app.get(f"{API}/schedules/history")
+    def schedules_history() -> s.ScheduleHistoryOut:
+        return schedules.history(ctx)
 
     @app.get(f"{API}/retention")
     def retention_plan(
