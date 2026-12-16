@@ -150,6 +150,47 @@ export interface ArtifactOut {
   idTruncated: boolean;
 }
 
+/** One stretch of a voice call on the attempt's clock (ADR-0055): someone speaking, or Opseval's own TTS/STT working (``harness``: never the agent's time). */
+export interface VoiceSpanOut {
+  kind: "speech" | "harness";
+  speaker: "caller" | "agent" | null;
+  startMs: number;
+  endMs: number;
+  turn: number | null;
+  bargeIn: boolean;
+  detail: string | null;
+}
+
+/** A moment on the call worth marking: a barge-in, a hang-up, a transfer, a key press. */
+export interface VoiceEventOut {
+  atMs: number;
+  kind: "barge_in" | "dtmf" | "transfer" | "hangup" | "mark";
+  speaker: "caller" | "agent" | null;
+  detail: string | null;
+}
+
+/** One raw voice measurement as the record holds it. ``value`` None is not measured and ``reason`` says why; it is never drawn as 0. */
+export interface VoiceMetricRowOut {
+  name: string;
+  turn: number | null;
+  value: number | null;
+  unit: "ms" | "ratio" | "wer" | "confidence";
+  degraded: boolean;
+  reason: string | null;
+}
+
+/** Who spoke when on a voice attempt (ADR-0053, ADR-0055), drawn by the console as is. ``spans`` None: a record written before spans were kept, so the timeline is not recorded (never an empty call); ``metrics`` None likewise. */
+export interface VoiceTimelineOut {
+  mode: "turns" | "duplex";
+  codec: string;
+  rate: number;
+  durationMs: number | null;
+  spans: VoiceSpanOut[] | null;
+  events: VoiceEventOut[];
+  metrics: VoiceMetricRowOut[] | null;
+  noise: string | null;
+}
+
 /** The record behind one attempt: what was said and done, not how it was scored. */
 export interface AttemptRecordOut {
   testId: string;
@@ -173,6 +214,7 @@ export interface AttemptRecordOut {
   createdArtifacts: ArtifactOut[];
   artifactsChecked: boolean;
   audio: AttemptAudioOut | null;
+  voice: VoiceTimelineOut | null;
 }
 
 /** How many answered calls reported each count (ADR-0066). */

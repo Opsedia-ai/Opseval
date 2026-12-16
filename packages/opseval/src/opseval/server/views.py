@@ -1085,4 +1085,67 @@ def attempt_record(
             for a in record.created_artifacts
         ],
         artifacts_checked=record.artifacts_checked,
+        voice=voice_timeline(record),
+    )
+
+
+_MARKED_EVENTS = frozenset({"barge_in", "dtmf", "transfer", "hangup", "mark"})
+
+
+def voice_timeline(record: RunRecord) -> s.VoiceTimelineOut | None:
+    """A voice attempt's timeline as recorded; ``None`` for a text attempt. Nothing is
+    computed here beyond the call's length: spans and metrics are the record's own."""
+    v = record.voice
+    if v is None:
+        return None
+    spans = None
+    if v.spans is not None:
+        spans = [
+            s.VoiceSpanOut(
+                kind=x.kind,
+                speaker=x.speaker,
+                start_ms=x.start_ms,
+                end_ms=x.end_ms,
+                turn=x.turn,
+                barge_in=x.barge_in,
+                detail=x.detail,
+            )
+            for x in v.spans
+        ]
+    events = [
+        s.VoiceEventOut(
+            at_ms=e.at_ms,
+            kind=e.kind,  # narrowed by _MARKED_EVENTS
+            speaker=e.speaker,
+            detail=_redacted(e.detail),
+        )
+        for e in v.events
+        if e.kind in _MARKED_EVENTS
+    ]
+    metrics = None
+    if v.metrics is not None:
+        metrics = [
+            s.VoiceMetricRowOut(
+                name=m.name,
+                turn=m.turn,
+                value=m.value,
+                unit=m.unit,
+                degraded=m.degraded,
+                reason=m.reason,
+            )
+            for m in v.metrics
+        ]
+    ends = [x.end_ms for x in v.spans or ()]
+    noise = None
+    if v.noise is not None:
+        noise = f"{v.noise.kind} noise at {v.noise.snr_db:g} dB SNR"
+    return s.VoiceTimelineOut(
+        mode=v.mode,
+        codec=v.codec,
+        rate=v.rate,
+        duration_ms=max(ends) if ends else None,
+        spans=spans,
+        events=events,
+        metrics=metrics,
+        noise=noise,
     )

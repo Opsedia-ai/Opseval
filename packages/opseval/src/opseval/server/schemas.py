@@ -220,6 +220,55 @@ class ArtifactOut(Api):
     id_truncated: bool = False
 
 
+class VoiceSpanOut(Api):
+    """One stretch of a voice call on the attempt's clock (ADR-0055): someone speaking, or
+    Opseval's own TTS/STT working (``harness``: never the agent's time)."""
+
+    kind: Literal["speech", "harness"]
+    speaker: Literal["caller", "agent"] | None
+    start_ms: float
+    end_ms: float
+    turn: int | None
+    barge_in: bool
+    detail: str | None
+
+
+class VoiceEventOut(Api):
+    """A moment on the call worth marking: a barge-in, a hang-up, a transfer, a key press."""
+
+    at_ms: float
+    kind: Literal["barge_in", "dtmf", "transfer", "hangup", "mark"]
+    speaker: Literal["caller", "agent"] | None
+    detail: str | None
+
+
+class VoiceMetricRowOut(Api):
+    """One raw voice measurement as the record holds it. ``value`` None is not measured and
+    ``reason`` says why; it is never drawn as 0."""
+
+    name: str
+    turn: int | None
+    value: float | None
+    unit: Literal["ms", "ratio", "wer", "confidence"]
+    degraded: bool
+    reason: str | None
+
+
+class VoiceTimelineOut(Api):
+    """Who spoke when on a voice attempt (ADR-0053, ADR-0055), drawn by the console as is.
+    ``spans`` None: a record written before spans were kept, so the timeline is not
+    recorded (never an empty call); ``metrics`` None likewise."""
+
+    mode: Literal["turns", "duplex"]
+    codec: str
+    rate: int
+    duration_ms: float | None  # the last span's end; None when no span was recorded
+    spans: list[VoiceSpanOut] | None
+    events: list[VoiceEventOut]
+    metrics: list[VoiceMetricRowOut] | None
+    noise: str | None  # "pink at 10 dB SNR", when noise was mixed into the caller
+
+
 class AttemptRecordOut(Api):
     """The record behind one attempt: what was said and done, not how it was scored."""
 
@@ -244,6 +293,7 @@ class AttemptRecordOut(Api):
     created_artifacts: list[ArtifactOut] = []  # what the agent created (FR-REC-01)
     artifacts_checked: bool = False  # False: not looked for (never "nothing created")
     audio: AttemptAudioOut | None = None  # None: a text attempt, nothing was spoken
+    voice: VoiceTimelineOut | None = None  # None: a text attempt
 
 
 class UsageReportedOut(Api):

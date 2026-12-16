@@ -2,6 +2,7 @@ import { api } from "../lib/api";
 import type { TranscriptEntry } from "../lib/types";
 import { useApi } from "../lib/useApi";
 import { CallAudio, TurnAudio, type Where } from "./AudioPlayer";
+import VoiceTimeline from "./VoiceTimeline";
 import { Callout, Data, Mono, NotMeasured, Pill, cx } from "./ui";
 
 export function Entry({ e, where }: { e: TranscriptEntry; where?: Where }) {
@@ -59,6 +60,7 @@ export default function Transcript({ run, test, index }: { run: string; test: st
           {r.createdArtifacts.length === 0 ? "nothing" : r.createdArtifacts.map((a, i) => (
             <span key={i}>{i > 0 && ", "}<Mono>{a.kind}</Mono> {a.idRedacted ? <i>(id redacted)</i> : <><Mono>{a.id}</Mono>{a.idTruncated && <i> (truncated)</i>}</>}</span>))}</p>}
         {r.audio && <CallAudio where={{ run, test, index }} audio={r.audio} />}
+        {r.voice && <VoiceTimeline voice={r.voice} />}
         <div className="space-y-2 rounded-2xl border border-line bg-white p-4">
           {r.entries.length === 0 ? <NotMeasured text="no conversation recorded" /> : r.entries.map((e) => <Entry key={`${e.seq}-${e.kind}`} e={e} where={{ run, test, index }} />)}
         </div>
