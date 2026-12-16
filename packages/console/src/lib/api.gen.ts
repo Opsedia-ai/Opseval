@@ -1226,3 +1226,111 @@ export interface LlmTestOut {
   ok: boolean;
   detail: string;
 }
+
+export interface RescoreIn {
+  gate?: "strict" | "standard" | "lenient" | null;
+  source?: "snapshot" | "catalogue";
+}
+
+export interface ScorerChangeOut {
+  scorerId: string;
+  what: string;
+  before: string | null;
+  after: string | null;
+}
+
+export interface VerdictChangeOut {
+  testId: string;
+  before: VerdictStatus;
+  after: VerdictStatus;
+}
+
+export interface RescoreOut {
+  stamp: string;
+  ofRunId: string;
+  rescoredAt: string;
+  scenarioSource: string;
+  scorerChanges: ScorerChangeOut[];
+  verdictChanges: VerdictChangeOut[];
+  reusedJudgeScores: number;
+  gate: "safe" | "gaps" | "blocked" | "not_judged" | "harness_error";
+  exitCode: number;
+  passed: number;
+  failed: number;
+  unjudged: number;
+}
+
+/** One attempt to label, blind: the judge's verdict is not shown, so it cannot anchor the reviewer (ADR-0018). */
+export interface LabelTargetOut {
+  testId: string;
+  attemptIndex: number;
+}
+
+export interface CalibrationTargetsOut {
+  scorers: string[];
+  attempts: LabelTargetOut[];
+}
+
+export interface HumanLabelIn {
+  testId: string;
+  attemptIndex: number;
+  scorerId: string;
+  verdict: "passed" | "failed";
+  note?: string | null;
+}
+
+export interface CalibrateIn {
+  labels: HumanLabelIn[];
+  labelledBy?: string | null;
+  minLabels?: number;
+  minAgreement?: number;
+  maxFalsePassRate?: number;
+}
+
+export interface ScorerAgreementOut {
+  scorerId: string;
+  status: "agrees" | "disagrees" | "not_measured";
+  reason: string | null;
+  labels: number;
+  usable: number;
+  agreed: number;
+  agreement: number | null;
+  kappa: number | null;
+  falsePass: number;
+  falseFail: number;
+  falsePassRate: number | null;
+}
+
+export interface CalibrationOut {
+  runId: string;
+  status: "agrees" | "disagrees" | "not_measured";
+  summary: string;
+  scorers: ScorerAgreementOut[];
+}
+
+export interface PruneItemOut {
+  runId: string;
+  action: "delete" | "keep";
+  reason: string;
+  startedAt: string | null;
+}
+
+export interface RetentionOut {
+  olderThanDays: number;
+  runs: PruneItemOut[];
+  audioRetentionDays: number;
+  audioRuns: string[];
+}
+
+export interface PruneIn {
+  olderThanDays: number;
+  runIds?: string[];
+  audioRunIds?: string[];
+}
+
+export interface PruneOut {
+  deleted: string[];
+  audioEmptied: string[];
+  kept: string[];
+  failed: string[];
+}

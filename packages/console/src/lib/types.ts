@@ -135,3 +135,18 @@ export type AgentSaved = G.AgentSaveOut;
 export type EditableSetting = G.EditableSetting;
 export type EditableSettings = G.SettingsOut;
 export type LlmTested = G.LlmTestOut;
+
+// Operations from the console: re-score, calibrate, retention, labels (phase 2).
+export type Rescore = G.RescoreOut;
+export type RescoreBody = G.RescoreIn;
+export type CalibrationTargets = G.CalibrationTargetsOut;
+export type HumanLabel = G.HumanLabelIn;
+export type CalibrateBody = G.CalibrateIn;
+export type Calibration = G.CalibrationOut;
+export type ScorerAgreement = G.ScorerAgreementOut;
+export type Retention = G.RetentionOut;
+export type PruneBody = G.PruneIn;
+export type Pruned = G.PruneOut;
+export type CatalogueLabel = G.LabelOut;
+export type LabelMove = G.LabelMoveIn;
+export type Role = G.MemberOut["role"];

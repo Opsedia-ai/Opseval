@@ -4,6 +4,10 @@ import Shell from "./components/Shell";
 import { ErrorBox, Loading } from "./components/ui";
 import { SessionProvider, useSession } from "./lib/session";
 import Keys from "./pages/Keys";
+import Calibrate from "./pages/Calibrate";
+import Labels from "./pages/Labels";
+import Members from "./pages/Members";
+import Retention from "./pages/Retention";
 import Login from "./pages/Login";
 import BulkImport from "./pages/BulkImport";
 import Checks from "./pages/Checks";
@@ -77,6 +81,10 @@ function AppRoutes() {
         <Route path="connect" element={<Connect />} />
         <Route path="models" element={<Models />} />
         <Route path="keys" element={<Keys />} />
+        <Route path="members" element={<Members />} />
+        <Route path="labels" element={<Labels />} />
+        <Route path="retention" element={<Retention />} />
+        <Route path="runs/:id/calibrate" element={<Calibrate />} />
       </Route>
     </Routes>
   );

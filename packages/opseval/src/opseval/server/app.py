@@ -58,7 +58,7 @@ from opseval.errors import ConfigError, StorageError
 from opseval.models.connection import CONNECTION_FILE, AgentConnection
 from opseval.plugins import load_scorers
 from opseval.server import access as access_mod
-from opseval.server import accounts_api, actions, ci_api, connect, lookup, views
+from opseval.server import accounts_api, actions, ci_api, connect, lookup, operations, views
 from opseval.server import audio as audio_api
 from opseval.server import prices as prices_api
 from opseval.server import schemas as s
@@ -101,6 +101,12 @@ ROUTE_NEEDS: dict[tuple[str, str], Need] = {
     ("GET", "/checks"): Need.READ,
     ("GET", "/readiness"): Need.READ,
     ("GET", "/config"): Need.READ,  # the redacted digest
+    ("GET", _RUN + "/rescores"): Need.READ,
+    ("POST", _RUN + "/rescore"): Need.START,  # spends the judge's budget, writes a re-score
+    ("GET", _RUN + "/calibration"): Need.READ,
+    ("POST", _RUN + "/calibrate"): Need.READ,  # compares, writes nothing
+    ("GET", "/retention"): Need.MANAGE,
+    ("POST", "/retention/prune"): Need.MANAGE,
     ("GET", "/agent"): Need.READ,
     ("POST", "/agent/draft"): Need.READ,  # writes nothing
     ("POST", "/agent/test"): Need.START,  # sends a message to the agent
@@ -703,6 +709,36 @@ def create_app(
     @app.get(f"{API}/config")
     def config() -> list[s.SettingRow]:
         return views.settings_rows(settings)
+
+    @app.get(API + "/runs/{run_id}/rescores")
+    def run_rescores(run_id: str) -> list[s.RescoreOut]:
+        return operations.rescores(ctx, _run_id(run_id))
+
+    @app.post(API + "/runs/{run_id}/rescore")
+    async def rescore_run(run_id: str, body: s.RescoreIn) -> s.RescoreOut:
+        return await operations.rescore(ctx, _run_id(run_id), body)
+
+    @app.get(API + "/runs/{run_id}/calibration")
+    def calibration_targets(
+        run_id: str, scorer: Annotated[str | None, Query(max_length=200)] = None
+    ) -> s.CalibrationTargetsOut:
+        return operations.calibration_targets(ctx, _run_id(run_id), scorer)
+
+    @app.post(API + "/runs/{run_id}/calibrate")
+    def calibrate_run(run_id: str, body: s.CalibrateIn) -> s.CalibrationOut:
+        return operations.calibrate(ctx, _run_id(run_id), body)
+
+    @app.get(f"{API}/retention")
+    def retention_plan(
+        older_than_days: Annotated[
+            int | None, Query(alias="olderThanDays", ge=1, le=36_500)
+        ] = None,
+    ) -> s.RetentionOut:
+        return operations.retention_plan(ctx, older_than_days)
+
+    @app.post(f"{API}/retention/prune")
+    def prune(body: s.PruneIn) -> s.PruneOut:
+        return operations.prune(ctx, body)
 
     @app.get(f"{API}/agent")
     def agent() -> s.AgentOut:

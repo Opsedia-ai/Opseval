@@ -226,10 +226,41 @@ def calibrate_run(
     folder = Path(run_dir)
     if not (folder / "result.json").is_file():
         raise ConfigError(f"{folder}: not a finished run (no result.json)")
-    store, run_id = FileStore(folder.parent), folder.name
-    result = store.load_result(run_id)
-    label_set = load_labels(labels_path)
+    result = FileStore(folder.parent).load_result(folder.name)
+    return calibrate_result(
+        result,
+        load_labels(labels_path),
+        min_labels=min_labels,
+        min_agreement=min_agreement,
+        max_false_pass_rate=max_false_pass_rate,
+        labelled_by=labelled_by,
+    )
 
+
+def check_labels(label_set: LabelSet) -> None:
+    """A label set given whole (the console's): no REVIEW left, no cell labelled twice."""
+    seen: set[JudgeCell] = set()
+    for item in label_set.labels:
+        cell = (item.test_id, item.attempt_index, item.scorer_id)
+        if cell in seen:
+            raise ConfigError(
+                f"duplicate label for {item.scorer_id!r} on {item.test_id!r} "
+                f"attempt {item.attempt_index}"
+            )
+        seen.add(cell)
+
+
+def calibrate_result(
+    result: SuiteResult,
+    label_set: LabelSet,
+    *,
+    min_labels: int = 5,
+    min_agreement: float = 0.8,
+    max_false_pass_rate: float = 0.1,
+    labelled_by: str | None = None,
+) -> CalibrationResult:
+    """:func:`calibrate_run` on a result already read, from any store."""
+    run_id = result.run_id
     scores = _judge_scores(result)
     known_cells = {(t, a) for t, a, _ in scores}
     unknown = sorted(
@@ -405,7 +436,9 @@ def read_calibration(path: str | Path) -> CalibrationResult:
 
 
 __all__ = [
+    "calibrate_result",
     "calibrate_run",
+    "check_labels",
     "calibration_summary",
     "label_template",
     "load_labels",

@@ -1,5 +1,5 @@
 import { NavLink, Outlet } from "react-router-dom";
-import { Activity, BarChart3, Cpu, Plug, ClipboardList, Cog, Coins, DollarSign, FlaskConical, GitCompareArrows, KeyRound, Layers, ListChecks, LogOut, MessageSquare, Mic, Play, PieChart, ShieldCheck, Tag, Timer, Upload } from "lucide-react";
+import { Activity, Archive, Tags, Users, BarChart3, Cpu, Plug, ClipboardList, Cog, Coins, DollarSign, FlaskConical, GitCompareArrows, KeyRound, Layers, ListChecks, LogOut, MessageSquare, Mic, Play, PieChart, ShieldCheck, Tag, Timer, Upload } from "lucide-react";
 import type { ReactNode } from "react";
 import { api } from "../lib/api";
 import { useSession } from "../lib/session";
@@ -7,8 +7,9 @@ import type { Capability } from "../lib/types";
 import { useApi } from "../lib/useApi";
 import { Button, Callout, CoralButton, cx } from "./ui";
 
-/** `needs`: shown only when the server grants it (GET /auth/session); the server refuses it anyway. */
-const nav: { heading: string; items: { to: string; label: string; icon: ReactNode; end?: boolean; needs?: Capability }[] }[] = [
+/** `needs`: shown only when the server grants it (GET /auth/session); the server refuses it anyway.
+ * `accounts`: only in accounts mode, where people, roles and the stored catalogue exist. */
+const nav: { heading: string; items: { to: string; label: string; icon: ReactNode; end?: boolean; needs?: Capability; accounts?: true }[] }[] = [
   { heading: "Set up", items: [
     { to: "/connect", label: "Connect agent", icon: <Plug size={18} /> },
     { to: "/models", label: "Models & keys", icon: <Cpu size={18} />, needs: "manage" },
@@ -38,7 +39,12 @@ const nav: { heading: string; items: { to: string; label: string; icon: ReactNod
     { to: "/checks", label: "Checks & judges", icon: <FlaskConical size={18} /> },
     { to: "/settings", label: "Settings", icon: <Cog size={18} /> },
     { to: "/prices", label: "Prices", icon: <Tag size={18} /> },
+  ] },
+  { heading: "Manage", items: [
+    { to: "/members", label: "Members", icon: <Users size={18} />, needs: "manage", accounts: true },
+    { to: "/labels", label: "Versions & labels", icon: <Tags size={18} />, accounts: true },
     { to: "/keys", label: "API keys", icon: <KeyRound size={18} />, needs: "manage" },
+    { to: "/retention", label: "Retention", icon: <Archive size={18} />, needs: "manage" },
   ] },
 ];
 
@@ -85,7 +91,7 @@ export default function Shell() {
           {nav.map((g) => (
             <div key={g.heading}>
               <div className="mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-[0.1em] text-teal">{g.heading}</div>
-              {g.items.filter((i) => can(i.needs)).map((i) => (
+              {g.items.filter((i) => can(i.needs) && (!i.accounts || session?.mode === "accounts")).map((i) => (
                 <NavLink key={i.to} to={i.to} end={i.end}
                   className={({ isActive }) => cx(
                     "flex items-center gap-3 rounded-xl px-3 py-2 text-[15px] font-medium transition",

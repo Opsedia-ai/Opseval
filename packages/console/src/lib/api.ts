@@ -166,6 +166,18 @@ export const api = {
   keys: () => call<T.ApiKey[]>("/auth/keys"),
   createKey: (body: T.KeyBody) => post<T.KeyCreated>("/auth/keys", body),
   revokeKey: (publicKey: string) => request(`/auth/keys/${encodeURIComponent(publicKey)}/revoke`, { method: "POST" }).then(() => undefined),
+  // Operations that were CLI-only: re-score, calibrate, retention (server/operations.py).
+  rescores: (run: string) => call<T.Rescore[]>(`/runs/${encodeURIComponent(run)}/rescores`),
+  rescore: (run: string, body: T.RescoreBody) => post<T.Rescore>(`/runs/${encodeURIComponent(run)}/rescore`, body),
+  calibrationTargets: (run: string, scorer?: string) =>
+    call<T.CalibrationTargets>(`/runs/${encodeURIComponent(run)}/calibration${scorer ? `?scorer=${encodeURIComponent(scorer)}` : ""}`),
+  calibrate: (run: string, body: T.CalibrateBody) => post<T.Calibration>(`/runs/${encodeURIComponent(run)}/calibrate`, body),
+  retention: (days?: number) => call<T.Retention>(`/retention${days ? `?olderThanDays=${days}` : ""}`),
+  prune: (body: T.PruneBody) => post<T.Pruned>("/retention/prune", body),
+  labels: () => call<T.CatalogueLabel[]>("/catalogue/labels"),
+  moveLabel: (body: T.LabelMove) => call<{ protected: boolean }>("/catalogue/labels", { method: "PUT", body: JSON.stringify(body) }),
+  protectLabel: (label: string, protect: boolean) =>
+    call<T.CatalogueLabel[]>("/catalogue/labels/protection", { method: "PUT", body: JSON.stringify({ label, protected: protect }) }),
   members: () => call<T.Member[]>("/auth/members"),
   setMember: (body: T.MemberBody) => call<T.Member[]>("/auth/members", { method: "PUT", body: JSON.stringify(body) }),
 };

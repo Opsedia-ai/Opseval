@@ -1459,3 +1459,119 @@ class LlmTestOut(Api):
     role: str
     ok: bool
     detail: str
+
+
+# --- operations from the console: re-score, calibrate, retention -------------------------
+
+
+class RescoreIn(ApiIn):
+    gate: Preset | None = None  # None: the run's own gate policy
+    source: Literal["snapshot", "catalogue"] = "snapshot"
+    """``snapshot``: the scenarios saved with the run (what ran); ``catalogue``: today's files."""
+
+
+class ScorerChangeOut(Api):
+    scorer_id: str
+    what: str  # version | prompt_hash | model | added | removed
+    before: str | None
+    after: str | None
+
+
+class VerdictChangeOut(Api):
+    test_id: str
+    before: VerdictStatus
+    after: VerdictStatus
+
+
+class RescoreOut(Api):
+    stamp: str
+    of_run_id: str
+    rescored_at: str
+    scenario_source: str
+    scorer_changes: list[ScorerChangeOut]
+    verdict_changes: list[VerdictChangeOut]
+    reused_judge_scores: int
+    gate: GateState
+    exit_code: int
+    passed: int
+    failed: int
+    unjudged: int
+
+
+class LabelTargetOut(Api):
+    """One attempt to label, blind: the judge's verdict is not shown, so it cannot anchor the
+    reviewer (ADR-0018)."""
+
+    test_id: str
+    attempt_index: int
+
+
+class CalibrationTargetsOut(Api):
+    scorers: list[str]  # judges this run scored, rubric criteria as judge.rubric:<name>
+    attempts: list[LabelTargetOut]  # for the scorer asked about; empty without one
+
+
+class HumanLabelIn(ApiIn):
+    test_id: str = Field(min_length=1, max_length=200)
+    attempt_index: int = Field(ge=0)
+    scorer_id: str = Field(min_length=1, max_length=200)
+    verdict: Literal["passed", "failed"]
+    note: str | None = Field(default=None, max_length=2000)
+
+
+class CalibrateIn(ApiIn):
+    labels: Annotated[list[HumanLabelIn], Field(min_length=1, max_length=5000)]
+    labelled_by: str | None = Field(default=None, max_length=200)
+    min_labels: int = Field(default=5, ge=1, le=10_000)
+    min_agreement: float = Field(default=0.8, ge=0, le=1)
+    max_false_pass_rate: float = Field(default=0.1, ge=0, le=1)
+
+
+class ScorerAgreementOut(Api):
+    scorer_id: str
+    status: Literal["agrees", "disagrees", "not_measured"]
+    reason: str | None
+    labels: int
+    usable: int
+    agreed: int
+    agreement: float | None  # None: nothing to compare, never 0
+    kappa: float | None
+    false_pass: int
+    false_fail: int
+    false_pass_rate: float | None  # None when humans failed nothing
+
+
+class CalibrationOut(Api):
+    run_id: str
+    status: Literal["agrees", "disagrees", "not_measured"]
+    summary: str
+    scorers: list[ScorerAgreementOut]
+
+
+class PruneItemOut(Api):
+    run_id: str
+    action: Literal["delete", "keep"]
+    reason: str
+    started_at: str | None
+
+
+class RetentionOut(Api):
+    older_than_days: int
+    runs: list[PruneItemOut]
+    audio_retention_days: int
+    audio_runs: list[str]  # runs whose audio a prune would empty
+
+
+class PruneIn(ApiIn):
+    older_than_days: int = Field(ge=1, le=36_500)
+    run_ids: Annotated[list[str], Field(max_length=10_000)] = []
+    """The runs the person saw and confirmed; only those the plan still marks are deleted."""
+    audio_run_ids: Annotated[list[str], Field(max_length=10_000)] = []
+    """Runs whose recorded audio the person confirmed emptying (the records are kept)."""
+
+
+class PruneOut(Api):
+    deleted: list[str]
+    audio_emptied: list[str]
+    kept: list[str]  # confirmed, but the plan no longer marks them (they changed meanwhile)
+    failed: list[str]  # "<run id>: <why>"

@@ -68,5 +68,6 @@
 | [0065](0065-protecting-main.md) | Protecting `main`: a DCO check and a pre-push hook now, committed rulesets applied when the repository goes public | Proposed |
 | [0066](0066-dashboards.md) | Dashboards: usage per call (input, output, reasoning, cached tokens), versioned model prices, cost, tokens, latency, quality and voice | Proposed |
 | [0067](0067-connect-the-agent-from-the-console.md) | Connect the agent and edit models, keys and allowed hosts from the console (`agent.yaml`, one-turn test, Get started) | Accepted |
+| [0068](0068-operations-from-the-console.md) | Re-score, blind calibration, retention, members and labels from the console | Accepted |
 
 New ADRs: copy [`template.md`](template.md), take the next number, and open a PR. Changes to public contracts start as an RFC in GitHub Discussions.
