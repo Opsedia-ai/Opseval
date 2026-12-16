@@ -44,7 +44,7 @@ from http import HTTPStatus
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, urlsplit
-from xml.sax.saxutils import quoteattr
+from xml.sax.saxutils import quoteattr  # nosec B406: escapes TwiML we write; parses nothing
 
 from pydantic import SecretStr
 from websockets.asyncio.server import Server, ServerConnection, serve
@@ -544,7 +544,7 @@ class Gateway:
         control_server: Server = await serve(
             self.control,
             control.hostname or "127.0.0.1",
-            control.port or 8767,
+            control.port if control.port is not None else 8767,
             process_request=self._authorize,
             max_size=MAX_MESSAGE,
             server_header=None,

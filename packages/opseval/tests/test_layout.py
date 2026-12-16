@@ -23,7 +23,7 @@ from opseval.retention import apply, plan
 from opseval.runner import RunOptions, launch
 from opseval.storage import LAYOUT, LEGACY_LAYOUT, PRE_USAGE_LAYOUTS, FileStore, UnknownLayout
 
-FUTURE = "opseval-runs/10"
+FUTURE = "opseval-runs/11"
 
 
 @pytest.fixture

@@ -85,7 +85,7 @@ def test_every_registered_check_is_offered_once_with_what_it_reads(tmp_path: Pat
 def test_languages_are_offered_by_their_own_names_never_their_aliases(tmp_path: Path) -> None:
     app, _ = app_for(tmp_path)
     langs = {x["code"]: x for x in connect(app).get(FORM).json()["languages"]}
-    assert langs["en"] == {"code": "en", "dialects": [], "stable": True}
+    assert langs["en"] == {"code": "en", "dialects": ["american", "british"], "stable": True}
     # each pack's own name, not eg, masri, khaleeji, saudi, darija, ... (ADR-0059)
     assert {"egyptian", "gulf", "ksa", "moroccan", "codeswitch"} <= set(langs["ar"]["dialects"])
     assert not {"eg", "masri", "khaleeji", "saudi", "darija"} & set(langs["ar"]["dialects"])

@@ -222,6 +222,10 @@ def judged_expectations(scenario: Scenario) -> list[str]:
         out.append("judge.goal_achievement")
     if scenario.expectations.policy:
         out.append("security.policy_adherence")
+    if scenario.voice is not None and scenario.voice.dtmf:
+        # Keys the caller presses are graded on what the agent answered (ADR-0056): declared,
+        # so checked, like any other expectation.
+        out.append("voice.dtmf_navigation")
     return out
 
 

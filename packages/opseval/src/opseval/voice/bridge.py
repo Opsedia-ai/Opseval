@@ -437,6 +437,8 @@ class VoiceBridge(Session):
         """The keys ``voice.dtmf`` presses at the start of caller turn ``number``, before its
         words (ADR-0056): sent through the session (``send_dtmf``) and recorded as a caller
         ``dtmf`` event on the attempt's clock, which ``voice.dtmf_navigation`` reads."""
+        if self.voice is None:
+            return
         press = next((p for p in self.voice.dtmf if p.caller_turn == number), None)
         if press is None:
             return

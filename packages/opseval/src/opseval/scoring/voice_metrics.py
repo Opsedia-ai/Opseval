@@ -387,7 +387,7 @@ class TransferParams(NoParams):
 @register
 class VoiceTransfer(Scorer):
     id = "voice.transfer"
-    version = "1"
+    version = "2"
     Params = TransferParams
     axis = Axis.FLOW
     reads_text = False
@@ -403,6 +403,14 @@ class VoiceTransfer(Scorer):
             return self.infra(spec, f"BAD_PARAMS: {exc.errors()[0].get('msg')}")
         if record.voice is None:
             return self.infra(spec, f"{NOT_MEASURABLE}: not a voice attempt")
+        call = record.voice.call
+        if call is not None and "transfer" not in call.observes:
+            # ADR-0056: a line that cannot see a transfer never reports "the agent did not".
+            return self.infra(
+                spec,
+                f"{NOT_MEASURABLE}: the {call.provider} line cannot see a transfer the agent's "
+                "side makes",
+            )
         found = [e for e in record.voice.events if e.kind == "transfer"]
         seen = [{"at_ms": e.at_ms, "to": e.detail} for e in found]
         if not params.expected:
@@ -420,8 +428,87 @@ class VoiceTransfer(Scorer):
         return self.result(spec, 0.0 if failures else 1.0, failures=failures, transfers=seen)
 
 
+class DtmfParams(NoParams):
+    """No settings: the presses and what each answer must contain are the scenario's own
+    ``voice.dtmf`` (``expect``)."""
+
+
+@register
+class DtmfNavigation(Scorer):
+    id = "voice.dtmf_navigation"
+    version = "1"
+    Params = DtmfParams
+    axis = Axis.FLOW
+    reads_text = False  # it reads the answer's words itself, and says when none were heard
+    description = (
+        "Voice (ADR-0056): after each key press the scenario declares (voice.dtmf), the agent "
+        "answered by voice, and its answer contains one of the expected words."
+    )
+
+    async def score(self, record: RunRecord, spec: ScorerSpec, ctx: ScoringContext) -> ScoreResult:
+        presses = ctx.scenario.voice.dtmf if ctx.scenario.voice is not None else []
+        if not presses:
+            return self.infra(spec, f"{NOT_MEASURABLE}: the scenario presses no keys")
+        if record.voice is None:
+            return self.infra(spec, f"{NOT_MEASURABLE}: not a voice attempt")
+        sent = [e for e in record.voice.events if e.kind == "dtmf" and e.speaker == "caller"]
+        answers = sorted(
+            (
+                f
+                for f in record.frames
+                if f.direction == "received" and f.audio is not None and f.audio.speaker == "agent"
+            ),
+            key=lambda f: f.audio.start_ms if f.audio is not None else 0.0,
+        )
+        failures: list[str] = []
+        unmeasured: list[str] = []
+        shown: list[dict[str, Any]] = []
+        used = 0
+        for press in sorted(presses, key=lambda p: p.caller_turn):
+            event = next((e for e in sent[used:] if e.detail == press.digits), None)
+            if event is None:
+                unmeasured.append(
+                    f"caller turn {press.caller_turn}: the keys {press.digits!r} were never "
+                    "pressed (the call ended first)"
+                )
+                continue
+            used = sent.index(event) + 1
+            answer = next(
+                (f for f in answers if f.audio is not None and f.audio.start_ms >= event.at_ms),
+                None,
+            )
+            row: dict[str, Any] = {"turn": press.caller_turn, "digits": press.digits}
+            shown.append(row)
+            if answer is None:
+                failures.append(f"the agent never answered the keys {press.digits!r}")
+                continue
+            row["answer_seq"] = answer.seq
+            if not press.expect:
+                continue
+            text = (answer.text or "").strip()
+            if not text:
+                unmeasured.append(
+                    f"caller turn {press.caller_turn}: the agent's answer was not heard (no "
+                    "transcript)"
+                )
+                continue
+            folded = text.casefold()
+            if not any(word.casefold() in folded for word in press.expect):
+                failures.append(
+                    f"after {press.digits!r} the agent answered without any of "
+                    f"{', '.join(repr(w) for w in press.expect)}"
+                )
+        if failures:
+            # A failed press fails, whatever else could not be measured (the one rule).
+            return self.result(spec, 0.0, failures=failures, presses=shown, not_measured=unmeasured)
+        if unmeasured:
+            return self.infra(spec, f"{NOT_MEASURABLE}: " + "; ".join(unmeasured), presses=shown)
+        return self.result(spec, 1.0, presses=shown)
+
+
 __all__ = [
     "AgentAsrWer",
+    "DtmfNavigation",
     "AsrConfidence",
     "BargeInYield",
     "DeadAir",

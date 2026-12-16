@@ -7,6 +7,7 @@ Exit codes: 0 pass · 1 fail · 2 not judged · 3 harness or configuration error
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import shutil
 import sys
 import traceback
@@ -443,7 +444,8 @@ def run(
     transport: Annotated[
         Optional[str],  # noqa: UP045
         typer.Option(
-            help="websocket | http-json | sse | openai-chat | audio-ws | audio-http",
+            help="websocket | http-json | sse | openai-chat | audio-ws | audio-http | phone (the "
+            "profile's telephony.to, through `opseval voice-gateway`; no --target)",
             show_default="agent.yaml's, else websocket",
         ),
     ] = None,
@@ -541,7 +543,7 @@ def run(
         settings.tenants_file = str(tenants)
     if lanes is not None:
         settings.lanes = lanes
-    if target is None and server is None:
+    if target is None and server is None and transport != "phone":
         target, transport, profile = _from_agent_file(path, transport, profile)
     options = RunOptions(
         target=target,
@@ -1255,6 +1257,70 @@ def _voice_demo(
         return _finish(result, settings, open_report, junit)
 
     return asyncio.run(_go())
+
+
+@app.command("voice-gateway")
+def voice_gateway(
+    public_url: Annotated[
+        str,
+        typer.Option(
+            "--public-url",
+            help="The https address Twilio reaches this gateway at (scheme, host, port). Its "
+            "host must be in OPSEVAL_ALLOWED_HOSTS.",
+        ),
+    ],
+    host: Annotated[str, typer.Option(help="Address to bind the public side.")] = "127.0.0.1",
+    port: Annotated[int, typer.Option(help="Port of the public side.")] = 8766,
+    trusted_proxy: Annotated[
+        Optional[list[str]],  # noqa: UP045
+        typer.Option(
+            "--trusted-proxy",
+            help="Address or CIDR of the proxy or tunnel that terminates TLS in front of the "
+            "gateway (repeatable); then only it may connect.",
+        ),
+    ] = None,
+    tls_cert: Annotated[
+        Optional[Path],  # noqa: UP045
+        typer.Option("--tls-cert", help="TLS certificate (PEM) to serve https directly."),
+    ] = None,
+    tls_key: Annotated[
+        Optional[Path],  # noqa: UP045
+        typer.Option("--tls-key", help="The certificate's private key (PEM)."),
+    ] = None,
+) -> None:
+    """Serve the phone line's callbacks (ADR-0056): the one internet-facing listener.
+
+    Twilio fetches each call's TwiML, posts its status and opens its media stream here; a run
+    with `--transport phone` reaches it over a loopback control channel
+    (OPSEVAL_VOICE_GATEWAY_URL, OPSEVAL_VOICE_GATEWAY_TOKEN). Every request must carry a valid
+    X-Twilio-Signature (OPSEVAL_TWILIO_AUTH_TOKEN); it serves no catalogue, runs or console.
+    Needs the `serve` extra. Exit 3 on any configuration that would accept unauthenticated or
+    unencrypted traffic.
+    """
+    try:
+        from opseval.telephony.gateway import Gateway, config_from
+    except ImportError as exc:  # pragma: no cover - the serve extra is missing
+        _config_error(
+            f"the voice gateway needs the serve extra: pip install 'opseval[serve]' ({exc})"
+        )
+    settings = Settings()
+    try:
+        config = config_from(
+            settings,
+            public_url=public_url,
+            host=host,
+            port=port,
+            proxies=trusted_proxy or [],
+            tls_cert=tls_cert,
+            tls_key=tls_key,
+        )
+    except ConfigError as exc:
+        _config_error(str(exc))
+    typer.echo(
+        f"voice gateway: Twilio reaches {config.public}; runs connect to {config.control_url}"
+    )
+    with contextlib.suppress(KeyboardInterrupt):
+        asyncio.run(Gateway(config).serve_forever())
 
 
 @app.command()
