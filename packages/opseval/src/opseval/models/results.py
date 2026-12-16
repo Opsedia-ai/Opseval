@@ -399,5 +399,8 @@ class SuiteResult(BaseModel):
         failed to load), and every agent-facing check produced a score.
         """
         if self.gate.safe is not None:  # decided under a gate policy (ADR-0032)
-            return self.gate.status == "pass" and self.gate.safe
+            # A result written before I27 may carry ``safe`` beside an ignored flaky or
+            # unmeasured check; the facts are re-checked here so it never reads as safe.
+            facts = not self.unmeasured_scorers and not any(t.flaky for t in self.tests)
+            return self.gate.status == "pass" and self.gate.safe and facts
         return self.gate.status == "pass" and self.exit_code == 0 and not self.unmeasured_scorers

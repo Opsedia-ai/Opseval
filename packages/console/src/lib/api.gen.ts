@@ -700,12 +700,24 @@ export interface AreaDelta {
   after: number | null;
 }
 
+/** A scenario in only one of the two runs. */
+export interface Presence {
+  testId: string;
+  name: string;
+  status: VerdictStatus;
+}
+
+/** Is the candidate worse than the baseline? Decided on the server (I18), never in the browser: ``no_regression`` only when every scenario of the baseline was judged in both runs; anything the comparison cannot see makes it ``gaps``, and a run that judged nothing makes it ``not_comparable``. */
 export interface Comparison {
   baseline: string;
   candidate: string;
+  verdict: "regressed" | "no_regression" | "gaps" | "not_comparable";
+  summary: string;
   regressed: Change[];
   improved: Change[];
   unjudged: Change[];
+  added: Presence[];
+  removed: Presence[];
   areas: AreaDelta[];
 }
 

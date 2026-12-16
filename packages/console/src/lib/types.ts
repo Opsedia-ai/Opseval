@@ -150,3 +150,5 @@ export type Pruned = G.PruneOut;
 export type CatalogueLabel = G.LabelOut;
 export type LabelMove = G.LabelMoveIn;
 export type Role = G.MemberOut["role"];
+export type Presence = G.Presence;
+export type CompareVerdict = G.Comparison["verdict"];

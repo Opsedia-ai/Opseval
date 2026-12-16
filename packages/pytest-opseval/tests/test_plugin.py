@@ -199,3 +199,33 @@ def test_ini_options(pytester: pytest.Pytester) -> None:
         )
         result = run(pytester, "-c", str(ini), "--opseval-repeats", "1", SMOKE, "-k", "rf-001")
     result.assert_outcomes(passed=1, deselected=2)
+
+
+def test_a_run_that_judged_nothing_never_exits_0(pytester: pytest.Pytester) -> None:
+    """I22: every item skipped (no simulator for an LLM persona) used to exit 0, where
+    ``opseval run`` exits 2. The gate blocks, so pytest exits non-zero and says why."""
+    llm = CATALOGUE / "scenarios" / "llm" / "rf-101-gulf-persona.yaml"
+    with agent() as url:
+        result = run(pytester, "--opseval-profile", PROFILE, "--opseval-target", url, str(llm))
+    result.assert_outcomes(skipped=1)
+    assert result.ret == pytest.ExitCode.TESTS_FAILED
+    result.stdout.fnmatch_lines(["*opseval release gate*", "*gate BLOCKED*no scenario was judged*"])
+
+
+def test_the_gate_summary_is_printed_and_a_passing_gate_keeps_0(
+    pytester: pytest.Pytester,
+) -> None:
+    with agent() as url:
+        result = run(
+            pytester,
+            "--opseval-profile",
+            PROFILE,
+            "--opseval-target",
+            url,
+            "--opseval-repeats",
+            "1",
+            SMOKE,
+        )
+    assert result.ret == pytest.ExitCode.OK
+    result.stdout.fnmatch_lines(["*opseval release gate*", "*gate pass, opseval exit code 0*"])
+    result.stdout.fnmatch_lines(["*degraded evidence: tools.*"])

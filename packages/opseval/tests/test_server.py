@@ -211,6 +211,33 @@ def test_compare_separates_regressions_from_outages(client: TestClient) -> None:
         client.get("/api/v1/compare", params={"baseline": "r1", "candidate": "x"}).status_code
         == 404
     )
+    assert reg["verdict"] == "regressed" and out["verdict"] == "gaps"
+    same = client.get("/api/v1/compare", params={"baseline": "r1", "candidate": "r1"}).json()
+    assert same["verdict"] == "no_regression"
+
+
+def test_compare_never_calls_hidden_or_missing_scenarios_no_regression(tmp_path: Path) -> None:
+    """I18: added and removed scenarios are named, a new failure is a regression, and a run
+    that judged nothing is not comparable; the browser decides none of it."""
+    app, _ = app_for(tmp_path)
+    store = FileStore(tmp_path / "r")
+    passed, failed = VerdictStatus.PASSED, VerdictStatus.FAILED
+    skipped = VerdictStatus.SKIPPED_PRECONDITION
+    store.save_result(_result("base", 1, {"a": passed, "b": passed}))
+    store.save_result(_result("dropped", 2, {"a": passed}))
+    store.save_result(_result("newfail", 3, {"a": passed, "b": passed, "c": failed}, 1))
+    store.save_result(_result("nothing", 4, {"a": skipped, "b": skipped}, 2))
+    client = connect(app)
+
+    def cmp(candidate: str) -> dict[str, Any]:
+        r = client.get("/api/v1/compare", params={"baseline": "base", "candidate": candidate})
+        return dict(r.json())
+
+    dropped = cmp("dropped")
+    assert dropped["verdict"] == "gaps" and [x["testId"] for x in dropped["removed"]] == ["b"]
+    newfail = cmp("newfail")
+    assert newfail["verdict"] == "regressed" and [x["testId"] for x in newfail["added"]] == ["c"]
+    assert cmp("nothing")["verdict"] == "not_comparable"
 
 
 def test_unjudged_run_is_a_gap_in_the_trend_not_zero(client: TestClient) -> None:
@@ -487,6 +514,22 @@ def test_save_suite_is_validated_and_written(tmp_path: Path) -> None:
         ).status_code
         == 422
     )
+
+
+def test_a_suite_selects_scenarios_in_subfolders_by_their_exact_file(tmp_path: Path) -> None:
+    """I20: the console offers each scenario's catalogue-relative file, and the server
+    resolves it, subfolders included."""
+    app, _ = app_for(tmp_path, copy=True)
+    c = connect(app)
+    files = {s["id"]: s["file"] for s in c.get("/api/v1/scenarios").json()["scenarios"]}
+    nested = files["rf-101"]
+    assert nested == "scenarios/llm/rf-101-gulf-persona.yaml"
+    ok = c.put(
+        "/api/v1/suites",
+        json={"file": "nested", "displayName": "n", "include": [nested, files["rf-001"]]},
+    )
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["scenarioCount"] == 2
 
 
 def test_save_suite_never_replaces_unasked_or_leaves_a_broken_file(tmp_path: Path) -> None:

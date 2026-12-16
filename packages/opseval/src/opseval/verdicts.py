@@ -315,14 +315,23 @@ def release_gate(
     )
     # "Safe to release" is never said beside a failed, skipped or unloaded scenario, under
     # any policy: what a policy ignores can let the gate pass, never make the run clean.
-    safe = not d.blocking and not d.warnings and everything_passed
+    # Nor beside an unmeasured check or a flaky verdict (I27): a policy may let those pass
+    # the gate, but "safe" is a statement of fact, decided from the verdicts themselves.
+    facts_clean = not any(t.flaky or t.unmeasured_scorers for t in tests)
+    safe = not d.blocking and not d.warnings and everything_passed and facts_clean
     passed = sum(1 for t in tests if t.status is VerdictStatus.PASSED)
     if d.blocking:
         verdict = "Release is BLOCKED by: " + "; ".join(d.blocking) + "."
     elif safe:
         verdict = "Safe to release."
     elif everything_passed:  # every scenario passed, but something warns (e.g. flaky)
-        verdict = "No blocking issues, but: " + "; ".join(d.warnings) + "."
+        caveats = d.warnings or [
+            f"{t.test_id}: {kind}"
+            for t in tests
+            for kind, present in (("flaky", t.flaky), ("not measured", t.unmeasured_scorers))
+            if present
+        ]
+        verdict = "No blocking issues, but: " + "; ".join(caveats) + "."
     else:
         gaps = d.warnings or [
             f"{t.test_id}: {t.status.value}" for t in tests if t.status is not VerdictStatus.PASSED

@@ -801,12 +801,32 @@ class AreaDelta(Api):
     after: float | None
 
 
+class Presence(Api):
+    """A scenario in only one of the two runs."""
+
+    test_id: str
+    name: str
+    status: VerdictStatus
+
+
+CompareVerdict = Literal["regressed", "no_regression", "gaps", "not_comparable"]
+
+
 class Comparison(Api):
+    """Is the candidate worse than the baseline? Decided on the server (I18), never in the
+    browser: ``no_regression`` only when every scenario of the baseline was judged in both
+    runs; anything the comparison cannot see makes it ``gaps``, and a run that judged nothing
+    makes it ``not_comparable``."""
+
     baseline: str
     candidate: str
+    verdict: CompareVerdict
+    summary: str
     regressed: list[Change]
     improved: list[Change]
     unjudged: list[Change]
+    added: list[Presence]  # in the candidate only; a failing one counts as a regression
+    removed: list[Presence]  # in the baseline only: no longer checked
     areas: list[AreaDelta]
 
 

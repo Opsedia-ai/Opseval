@@ -678,28 +678,90 @@ def compare(store: RunStore, base_id: str, cand_id: str) -> s.Comparison | None:
             return None
     base, cand = store.load_result(base_id), store.load_result(cand_id)
     before = {t.test_id: t for t in base.tests}
-    regressed, improved, unjudged = [], [], []
+    after = {t.test_id for t in cand.tests}
+    regressed: list[s.Change] = []
+    improved: list[s.Change] = []
+    unjudged: list[s.Change] = []
+    added: list[s.Presence] = []
     for t in cand.tests:
         b = before.get(t.test_id)
-        if b is None or b.status == t.status:
+        if b is None:
+            added.append(s.Presence(test_id=t.test_id, name=t.name, status=t.status.value))
+            continue
+        judged = t.status in JUDGED_STATUSES and b.status in JUDGED_STATUSES
+        if not judged:
+            if t.status != b.status or t.status not in JUDGED_STATUSES:
+                unjudged.append(  # an outage is not a regression, nor proof of none
+                    s.Change(
+                        test_id=t.test_id, name=t.name, before=b.status.value, after=t.status.value
+                    )
+                )
+            continue
+        if b.status == t.status:
             continue
         change = s.Change(
             test_id=t.test_id, name=t.name, before=b.status.value, after=t.status.value
         )
-        if t.status not in JUDGED_STATUSES or b.status not in JUDGED_STATUSES:
-            unjudged.append(change)  # an outage is not a regression
-        elif t.status is VerdictStatus.FAILED:
-            regressed.append(change)
-        else:
-            improved.append(change)
+        (regressed if t.status is VerdictStatus.FAILED else improved).append(change)
+    removed = [
+        s.Presence(test_id=t.test_id, name=t.name, status=t.status.value)
+        for t in base.tests
+        if t.test_id not in after
+    ]
+    verdict, summary = _compare_verdict(base, cand, regressed, unjudged, added, removed)
     ba, ca = _area_scores(base), _area_scores(cand)
     return s.Comparison(
         baseline=base_id,
         candidate=cand_id,
+        verdict=verdict,
+        summary=summary,
         regressed=regressed,
         improved=improved,
         unjudged=unjudged,
+        added=added,
+        removed=removed,
         areas=[s.AreaDelta(area=a, before=ba[a], after=ca[a]) for a in ba],
+    )
+
+
+def _plural(n: int, word: str) -> str:
+    return f"{n} {word}{'' if n == 1 else 's'}"
+
+
+def _compare_verdict(
+    base: SuiteResult,
+    cand: SuiteResult,
+    regressed: list[s.Change],
+    unjudged: list[s.Change],
+    added: list[s.Presence],
+    removed: list[s.Presence],
+) -> tuple[s.CompareVerdict, str]:
+    new_failures = [a for a in added if a.status is VerdictStatus.FAILED]
+    if regressed or new_failures:
+        parts = []
+        if regressed:
+            parts.append(f"{_plural(len(regressed), 'scenario')} went from passed to failed")
+        if new_failures:
+            parts.append(f"{_plural(len(new_failures), 'new scenario')} failed")
+        return "regressed", "; ".join(parts) + "."
+    for run, which in ((cand, "candidate"), (base, "baseline")):
+        if not any(t.status in JUDGED_STATUSES for t in run.tests):
+            return "not_comparable", f"The {which} run judged nothing, so it shows no regression."
+    gaps = []
+    if unjudged:
+        gaps.append(f"{_plural(len(unjudged), 'scenario')} not judged in one of the runs")
+    if removed:
+        gaps.append(f"{_plural(len(removed), 'scenario')} of the baseline not run")
+    unjudged_new = [a for a in added if a.status not in JUDGED_STATUSES]
+    if unjudged_new:
+        gaps.append(f"{_plural(len(unjudged_new), 'new scenario')} not judged")
+    if gaps:
+        return "gaps", "No regression found, but the comparison cannot see: " + "; ".join(
+            gaps
+        ) + "."
+    return (
+        "no_regression",
+        "Every scenario of the baseline was judged in both runs; none got worse.",
     )
 
 
