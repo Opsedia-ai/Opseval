@@ -20,11 +20,13 @@ Rules every provider gets for free, because they are applied here and not left t
 
 from __future__ import annotations
 
+import inspect
 from abc import ABC, abstractmethod
 from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, ClassVar, Literal
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
+from opseval import plugins
 from opseval.errors import ConfigError
 from opseval.models.preflight import HealthCheck
 from opseval.models.profile import E164, SutProfile, TelephonyConfig
@@ -158,10 +160,66 @@ def provider_for(profile: SutProfile, settings: Settings) -> TelephonyProvider:
             f"profile {profile.name!r} uses telephony provider {name!r}, which is not named in "
             "OPSEVAL_TELEPHONY: a telephony plugin is loaded only when the operator names it"
         )
-    from opseval.plugins import load_telephony_provider
-
     provider: TelephonyProvider = load_telephony_provider(name)
     return provider
+
+
+_loaded: dict[str, type[TelephonyProvider]] = {}
+"""Telephony provider classes already loaded, by entry-point name."""
+
+
+def check_telephony_contract(obj: Any, *, source: str) -> type[TelephonyProvider]:
+    """Validate one telephony provider plugin (ADR-0056). Raises :class:`ConfigError`."""
+    if not inspect.isclass(obj) or not issubclass(obj, TelephonyProvider):
+        raise ConfigError(
+            f"{source}: a {plugins.TELEPHONY_GROUP} plugin must be a class deriving from "
+            f"opseval.telephony.base.TelephonyProvider, got {obj!r}"
+        )
+    name = getattr(obj, "name", None)
+    if not isinstance(name, str) or not name or name == BUILTIN:
+        raise ConfigError(
+            f"{source}: provider {obj.__name__} needs its own 'name' (not empty, and not "
+            f"{BUILTIN!r}, the built-in)"
+        )
+    if inspect.iscoroutinefunction(getattr(obj, "transport", None)):
+        raise ConfigError(f"{source}: provider {name!r} must define a plain 'def transport'")
+    if inspect.isabstract(obj):
+        raise ConfigError(f"{source}: provider {name!r} leaves abstract methods unimplemented")
+    return obj
+
+
+def load_telephony_provider(name: str) -> TelephonyProvider:
+    """The telephony provider a profile names and ``OPSEVAL_TELEPHONY`` lists (ADR-0056).
+
+    Only that plugin is imported. A name no installed plugin provides, an import error, a
+    contract violation or a constructor that raises is a :class:`ConfigError` (exit 3):
+    a run never falls back to another line, which would call the agent some other way."""
+    if name not in _loaded:
+        entries = {
+            entry.name: entry for entry in plugins._iter_entry_points(plugins.TELEPHONY_GROUP)
+        }
+        if name not in entries:
+            raise ConfigError(
+                f"OPSEVAL_TELEPHONY names {name!r}, which no installed "
+                f"{plugins.TELEPHONY_GROUP} plugin provides (installed: "
+                f"{', '.join(sorted(entries)) or 'none'}; built-in: twilio)"
+            )
+        entry = entries[name]
+        source = f"{plugins.TELEPHONY_GROUP} plugin {name!r} ({entry.value})"
+        try:
+            obj = entry.load()
+        except Exception as exc:
+            raise ConfigError(
+                f"{source} could not be imported: {type(exc).__name__}: {exc}. "
+                "Fix or uninstall it; Opseval will not place calls with a broken plugin."
+            ) from exc
+        _loaded[name] = check_telephony_contract(obj, source=source)
+    try:
+        return _loaded[name]()
+    except Exception as exc:
+        raise ConfigError(
+            f"telephony plugin {name!r} could not be created: {type(exc).__name__}"
+        ) from exc
 
 
 __all__ = [
@@ -172,6 +230,8 @@ __all__ = [
     "allowed_numbers",
     "check_allowed_number",
     "check_call_budget",
+    "check_telephony_contract",
+    "load_telephony_provider",
     "last4",
     "masked",
     "provider_for",
