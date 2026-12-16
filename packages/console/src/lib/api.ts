@@ -175,6 +175,11 @@ export const api = {
   calibrate: (run: string, body: T.CalibrateBody) => post<T.Calibration>(`/runs/${encodeURIComponent(run)}/calibrate`, body),
   retention: (days?: number) => call<T.Retention>(`/retention${days ? `?olderThanDays=${days}` : ""}`),
   prune: (body: T.PruneBody) => post<T.Pruned>("/retention/prune", body),
+  // Generated test cases (ADR-0062): drafts under drafts/, accepted by a person.
+  drafts: () => call<T.GeneratedDraft[]>("/scenarios/drafts"),
+  generate: (body: T.GenerateBody) => post<T.Generated>("/scenarios/generate", body),
+  acceptDraft: (file: string) => post<T.Accepted>("/scenarios/drafts/accept", { file }),
+  discardDraft: (file: string) => request("/scenarios/drafts/discard", { method: "POST", body: JSON.stringify({ file }) }).then(() => undefined),
   labels: () => call<T.CatalogueLabel[]>("/catalogue/labels"),
   moveLabel: (body: T.LabelMove) => call<{ protected: boolean }>("/catalogue/labels", { method: "PUT", body: JSON.stringify(body) }),
   protectLabel: (label: string, protect: boolean) =>

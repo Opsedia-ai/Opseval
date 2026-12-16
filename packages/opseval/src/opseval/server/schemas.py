@@ -1657,3 +1657,39 @@ class PruneOut(Api):
     audio_emptied: list[str]
     kept: list[str]  # confirmed, but the plan no longer marks them (they changed meanwhile)
     failed: list[str]  # "<run id>: <why>"
+
+
+# --- generated test cases (ADR-0062) --------------------------------------------------------
+
+
+class GenerateIn(ApiIn):
+    source: str = Field(min_length=1, max_length=200_000)
+    """What the agent is for, its rules, policies and tools: pasted text or a document."""
+    source_name: str = Field(default="agent description", min_length=1, max_length=200)
+    count: int = Field(default=5, ge=1, le=20)
+
+
+class GeneratedDraftOut(Api):
+    file: str
+    id: str | None
+    name: str | None
+    yaml: str
+    warnings: list[str]
+    problems: list[str]
+    """Why the file no longer loads (it was edited by hand); empty when it does."""
+
+
+class GenerateOut(Api):
+    drafts: list[GeneratedDraftOut]
+    requested: int
+    invalid: int
+    dropped: list[str]
+    notes: list[str]
+
+
+class DraftFileIn(ApiIn):
+    file: str = Field(min_length=1, max_length=500)
+
+
+class AcceptedOut(Api):
+    file: str

@@ -8,6 +8,7 @@ import Calibrate from "./pages/Calibrate";
 import Labels from "./pages/Labels";
 import Members from "./pages/Members";
 import Retention from "./pages/Retention";
+import Propose from "./pages/Propose";
 import Login from "./pages/Login";
 import BulkImport from "./pages/BulkImport";
 import Checks from "./pages/Checks";
@@ -75,6 +76,7 @@ function AppRoutes() {
         <Route path="scenarios/form" element={<ScenarioForm />} />
         <Route path="scenarios/new/yaml" element={<ScenarioEditor />} />
         <Route path="scenarios/edit" element={<ScenarioEditor />} />
+        <Route path="scenarios/propose" element={<Propose />} />
         <Route path="import" element={<BulkImport />} />
         <Route path="suites" element={<Suites />} />
         <Route path="checks" element={<Checks />} />

@@ -150,6 +150,12 @@ export type ScorerAgreement = G.ScorerAgreementOut;
 export type Retention = G.RetentionOut;
 export type PruneBody = G.PruneIn;
 export type Pruned = G.PruneOut;
+
+// Generated test cases (ADR-0062).
+export type GenerateBody = G.GenerateIn;
+export type Generated = G.GenerateOut;
+export type GeneratedDraft = G.GeneratedDraftOut;
+export type Accepted = G.AcceptedOut;
 export type CatalogueLabel = G.LabelOut;
 export type LabelMove = G.LabelMoveIn;
 export type Role = G.MemberOut["role"];

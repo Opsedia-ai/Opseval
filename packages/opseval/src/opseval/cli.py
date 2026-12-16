@@ -1259,6 +1259,109 @@ def _voice_demo(
     return asyncio.run(_go())
 
 
+@app.command()
+def generate(
+    sources: Annotated[
+        list[Path],
+        typer.Option(
+            "--from",
+            help="A Markdown/text file or folder describing the agent (its job, rules, tools), "
+            "or JSONL transcripts. Repeat for several.",
+        ),
+    ],
+    profile: ProfileOpt = "profile.yaml",
+    catalogue: Annotated[
+        Optional[Path],  # noqa: UP045 - typer needs Optional here
+        typer.Option(
+            "--catalogue",
+            help="The catalogue folder; drafts go into its drafts/. Default: the profile's folder.",
+        ),
+    ] = None,
+    count: Annotated[int, typer.Option("--count", min=1, max=50)] = 10,
+    transcripts: Annotated[
+        Optional[str],  # noqa: UP045 - typer needs Optional here
+        typer.Option(
+            "--transcripts-contain-personal-data",
+            help="Say 'acknowledged' to send transcripts (real customers' words) to the "
+            "generator endpoint.",
+        ),
+    ] = None,
+) -> None:
+    """Propose draft test cases from your own documents (ADR-0062). Drafts are written to
+    drafts/ and run nowhere until a person accepts them (`opseval accept`)."""
+    from opseval.advice import Configured
+    from opseval.generate import generate as run_generate
+    from opseval.generate import generator_client, read_sources
+    from opseval.llm import UsageMeter
+
+    try:
+        prof = load_profile(profile)
+        root = (catalogue or Path(profile).resolve().parent).resolve()
+        if not root.is_dir():
+            raise ConfigError(f"{root}: no such catalogue folder")
+        settings = Settings()
+        meter = UsageMeter()
+        client = generator_client(settings, meter)
+        found = read_sources(sources, transcripts=transcripts)
+        here = Configured(
+            judge=bool(settings.judge_base_url and settings.judge_model),
+            simulator=bool(settings.simulator_base_url and settings.simulator_model),
+        )
+        result = asyncio.run(
+            run_generate(
+                found,
+                prof,
+                root,
+                client,
+                count=count,
+                configured=here,
+                max_tokens=settings.generator_max_tokens,
+            )
+        )
+    except ConfigError as exc:
+        typer.secho(f"error: {exc}", fg="red", err=True)
+        raise typer.Exit(EXIT_HARNESS) from exc
+    except HarnessError as exc:
+        typer.secho(f"harness error: {exc}", fg="red", err=True)
+        raise typer.Exit(EXIT_HARNESS) from exc
+    for note in result.notes:
+        typer.secho(f"⚠ {note}", fg="yellow")
+    for d in result.drafts:
+        typer.echo(f"✓ {d.file}: {d.name}")
+        for w in d.warnings:
+            typer.secho(f"    ⚠ {w}", fg="yellow")
+    typer.echo(
+        f"{len(result.drafts)} draft(s) written, {result.invalid} of {result.requested} "
+        "candidate(s) dropped as invalid. Review them, then `opseval accept drafts/<file>`."
+    )
+    for why in result.dropped:
+        typer.echo(f"  dropped: {why}")
+    if not result.drafts:
+        raise typer.Exit(EXIT_HARNESS)
+
+
+@app.command()
+def accept(
+    draft: Annotated[Path, typer.Argument(help="A draft under the catalogue's drafts/.")],
+    catalogue: Annotated[
+        Optional[Path],  # noqa: UP045 - typer needs Optional here
+        typer.Option("--catalogue", help="The catalogue folder. Default: the draft's grandparent."),
+    ] = None,
+    by: Annotated[str, typer.Option("--by", help="Who accepts it (recorded).")] = "cli",
+) -> None:
+    """Accept a generated draft: it moves into scenarios/ with who accepted it recorded."""
+    from opseval.generate import accept_draft
+
+    path = draft.resolve()
+    root = (catalogue or path.parent.parent).resolve()
+    try:
+        target = accept_draft(root, path.relative_to(root).as_posix(), by=by)
+    except (ConfigError, ValueError) as exc:
+        typer.secho(f"error: {exc}", fg="red", err=True)
+        raise typer.Exit(EXIT_HARNESS) from exc
+    typer.echo(f"accepted: {target.relative_to(root).as_posix()}")
+
+
 @app.command("voice-gateway")
 def voice_gateway(
     public_url: Annotated[

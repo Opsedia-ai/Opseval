@@ -590,6 +590,16 @@ EDITABLE: tuple[Editable, ...] = (
     ),
     Editable("judge_model", "Judge (grades the conversation)", "Model", "", "text"),
     Editable("judge_api_key", "Judge (grades the conversation)", "API key", "", "secret"),
+    Editable(
+        "generator_base_url",
+        "Generator (proposes test cases)",
+        "Base URL",
+        "Reads the documents you give it to propose draft test cases (ADR-0062). It receives "
+        "those documents, so use an endpoint your team may send them to.",
+        "url",
+    ),
+    Editable("generator_model", "Generator (proposes test cases)", "Model", "", "text"),
+    Editable("generator_api_key", "Generator (proposes test cases)", "API key", "", "secret"),
     Editable("tts_url", "Voice: text to speech", "Base URL", "", "url"),
     Editable("tts_model", "Voice: text to speech", "Model", "", "text"),
     Editable("tts_key", "Voice: text to speech", "API key", "", "secret"),

@@ -67,6 +67,15 @@ class Settings(BaseSettings):
     """API key for the judge endpoint, if it needs one."""
     judge_model: str | None = None
     """Model the judges use. Without it, judge scores are not measured."""
+    generator_base_url: str | None = None
+    """OpenAI-compatible endpoint of the LLM that proposes draft scenarios from your documents
+    (ADR-0062, ``opseval generate``). Its host must be allowlisted: it receives the sources."""
+    generator_api_key: SecretStr | None = None
+    """API key for the generator endpoint, if it needs one."""
+    generator_model: str | None = None
+    """Model that proposes draft scenarios. Without it, ``opseval generate`` is refused."""
+    generator_max_tokens: int = Field(default=6000, ge=500, le=64_000)
+    """The most tokens one generator call may write, so one request has a bounded cost."""
     simulator_timeout_seconds: float = Field(default=300.0, gt=0)
     """The most one simulator call (an opening, a reply, a checkpoint decision) may take.
     Simulator time is off the agent's clock; overrunning this is a harness error."""
@@ -484,6 +493,7 @@ SECRET_FIELDS = (
     "static_token",
     "token_signing_key",
     "simulator_api_key",
+    "generator_api_key",
     "judge_api_key",
     "tts_key",
     "stt_key",

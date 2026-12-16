@@ -28,6 +28,10 @@ from opseval.models.scenario import (
 )
 from opseval.models.stop import StopPolicy
 
+DRAFTS_FOLDER = "drafts"
+"""Generated drafts (ADR-0062) under the catalogue root: never picked up by a folder run or a
+suite unless named (the file, the folder itself, or a suite include starting with drafts/)."""
+
 
 @dataclass(frozen=True)
 class LoadProblem:
@@ -496,7 +500,15 @@ def suite_files(path: Path, suite: Suite) -> list[Path]:
     for pattern in suite.exclude:
         chosen -= {f.resolve() for f in root.glob(pattern)}
     suites_dir = (root / "suites").resolve()
-    return sorted(f for f in chosen if not f.is_relative_to(suites_dir))
+    # Generated drafts (ADR-0062) run only when a suite names drafts/ itself: "**/*.yaml"
+    # must not turn an unreviewed draft into part of the release gate.
+    drafts_dir = (root / DRAFTS_FOLDER).resolve()
+    names_drafts = any(p.lstrip("./").startswith(f"{DRAFTS_FOLDER}/") for p in suite.include)
+    return sorted(
+        f
+        for f in chosen
+        if not f.is_relative_to(suites_dir) and (names_drafts or not f.is_relative_to(drafts_dir))
+    )
 
 
 def load_catalogue(
@@ -542,7 +554,12 @@ def load_catalogue(
         files = suite_files(path, suite)
         data_root = root or suite_root(path)
     elif path.is_dir():
-        files = sorted(p for p in path.rglob("*.yaml") if "suites" not in p.parts)
+        files = sorted(
+            p
+            for p in path.rglob("*.yaml")
+            if "suites" not in p.relative_to(path).parts
+            and DRAFTS_FOLDER not in p.relative_to(path).parts
+        )
         data_root = root or dataset_root(path)
     else:
         files = [path]

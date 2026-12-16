@@ -1397,3 +1397,34 @@ export interface PruneOut {
   kept: string[];
   failed: string[];
 }
+
+export interface GenerateIn {
+  source: string;
+  sourceName?: string;
+  count?: number;
+}
+
+export interface GeneratedDraftOut {
+  file: string;
+  id: string | null;
+  name: string | null;
+  yaml: string;
+  warnings: string[];
+  problems: string[];
+}
+
+export interface GenerateOut {
+  drafts: GeneratedDraftOut[];
+  requested: number;
+  invalid: number;
+  dropped: string[];
+  notes: string[];
+}
+
+export interface DraftFileIn {
+  file: string;
+}
+
+export interface AcceptedOut {
+  file: string;
+}

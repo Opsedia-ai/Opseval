@@ -719,6 +719,98 @@
       "title": "PolicyAction",
       "type": "string"
     },
+    "Provenance": {
+      "additionalProperties": false,
+      "description": "Where a generated scenario came from (ADR-0062). Written by ``opseval generate`` and kept\nwhen a person accepts the draft, so a reviewer can always tell it from a written one.",
+      "properties": {
+        "accepted_at": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Accepted At"
+        },
+        "accepted_by": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Accepted By"
+        },
+        "generated_at": {
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "Generated At",
+          "type": "string"
+        },
+        "generator_family": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Generator Family"
+        },
+        "generator_model": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Generator Model",
+          "type": "string"
+        },
+        "opseval_version": {
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "Opseval Version",
+          "type": "string"
+        },
+        "prompt_hash": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Prompt Hash",
+          "type": "string"
+        },
+        "sources": {
+          "items": {
+            "$ref": "#/$defs/SourceDigest"
+          },
+          "maxItems": 200,
+          "title": "Sources",
+          "type": "array"
+        },
+        "transcripts": {
+          "items": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "maxItems": 200,
+          "title": "Transcripts",
+          "type": "array"
+        }
+      },
+      "required": [
+        "generator_model",
+        "prompt_hash",
+        "generated_at",
+        "opseval_version"
+      ],
+      "title": "Provenance",
+      "type": "object"
+    },
     "ScorerSpec": {
       "additionalProperties": false,
       "properties": {
@@ -785,6 +877,29 @@
         "ms"
       ],
       "title": "Silence",
+      "type": "object"
+    },
+    "SourceDigest": {
+      "additionalProperties": false,
+      "description": "One source a generated scenario was drawn from: its name and SHA-256, never a copy.",
+      "properties": {
+        "name": {
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "sha256"
+      ],
+      "title": "SourceDigest",
       "type": "object"
     },
     "VoiceSpec": {
@@ -943,6 +1058,17 @@
     },
     "persona": {
       "$ref": "#/$defs/Persona"
+    },
+    "provenance": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Provenance"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "schema": {
       "default": "opseval/v1",

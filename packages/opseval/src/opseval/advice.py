@@ -63,6 +63,12 @@ def scenario_warnings(
                 f"{spec.id} does not declare the params it takes (a plugin without a Params "
                 "model), so a typo in them is not caught here",
             )
+    if scenario.provenance is not None and scenario.provenance.accepted_by is None:
+        warn(
+            "provenance",
+            "a generated draft nobody has accepted yet (ADR-0062): review it before its "
+            "verdict counts as a release signal",
+        )
     _language(scenario, warn)
     _script_default(scenario, specs, warn)
     _script_blind(scenario, specs, warn)

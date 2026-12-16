@@ -58,7 +58,16 @@ from opseval.errors import ConfigError, StorageError
 from opseval.models.connection import CONNECTION_FILE, AgentConnection
 from opseval.plugins import load_scorers
 from opseval.server import access as access_mod
-from opseval.server import accounts_api, actions, ci_api, connect, lookup, operations, views
+from opseval.server import (
+    accounts_api,
+    actions,
+    ci_api,
+    connect,
+    generation,
+    lookup,
+    operations,
+    views,
+)
 from opseval.server import audio as audio_api
 from opseval.server import prices as prices_api
 from opseval.server import schemas as s
@@ -127,6 +136,11 @@ ROUTE_NEEDS: dict[tuple[str, str], Need] = {
     ("POST", _RUN + "/cancel"): Need.START,
     ("PUT", "/suites"): Need.CATALOGUE,
     ("POST", "/scenarios/import"): Need.CATALOGUE,
+    # Generated test cases (ADR-0062): drafts under drafts/, accepted by a person.
+    ("GET", "/scenarios/drafts"): Need.READ,
+    ("POST", "/scenarios/generate"): Need.CATALOGUE,
+    ("POST", "/scenarios/drafts/accept"): Need.CATALOGUE,
+    ("POST", "/scenarios/drafts/discard"): Need.CATALOGUE,
     ("GET", "/openapi.json"): Need.READ,
     # Accounts and access (ADR-0050).
     ("GET", "/auth/session"): Need.PUBLIC,
@@ -816,6 +830,24 @@ def create_app(
     @app.put(f"{API}/suites")
     def save_suite(body: s.SuiteIn) -> s.SuiteOut:
         return actions.save_suite(ctx, body)
+
+    @app.get(f"{API}/scenarios/drafts")
+    def scenario_drafts() -> list[s.GeneratedDraftOut]:
+        return generation.drafts(ctx)
+
+    @app.post(f"{API}/scenarios/generate")
+    async def generate_scenarios(body: s.GenerateIn) -> s.GenerateOut:
+        return await generation.propose(ctx, body)
+
+    @app.post(f"{API}/scenarios/drafts/accept")
+    def accept_generated(body: s.DraftFileIn, request: Request) -> s.AcceptedOut:
+        principal = getattr(request.state, "principal", None)
+        return generation.accept(ctx, body, principal.name if principal else "console")
+
+    @app.post(f"{API}/scenarios/drafts/discard", status_code=204)
+    def discard_draft(body: s.DraftFileIn) -> Response:
+        generation.discard(ctx, body)
+        return Response(status_code=204)
 
     @app.post(f"{API}/scenarios/import")
     def import_scenarios(body: s.ImportIn) -> s.ImportOut:

@@ -1,5 +1,5 @@
 import { NavLink, Outlet } from "react-router-dom";
-import { Activity, Archive, Tags, Users, BarChart3, Cpu, Plug, ClipboardList, Cog, Coins, DollarSign, FlaskConical, GitCompareArrows, KeyRound, Layers, ListChecks, LogOut, MessageSquare, Mic, Play, PieChart, ShieldCheck, Tag, Timer, Upload } from "lucide-react";
+import { Activity, Archive, Tags, Users, BarChart3, Cpu, Plug, ClipboardList, Cog, Coins, DollarSign, FlaskConical, GitCompareArrows, KeyRound, Layers, ListChecks, LogOut, MessageSquare, Mic, Play, PieChart, ShieldCheck, Tag, Sparkles, Timer, Upload } from "lucide-react";
 import type { ReactNode } from "react";
 import { api } from "../lib/api";
 import { useSession } from "../lib/session";
@@ -32,6 +32,7 @@ const nav: { heading: string; items: { to: string; label: string; icon: ReactNod
   { heading: "Author", items: [
     { to: "/simulator", label: "Simulator", icon: <MessageSquare size={18} />, needs: "runs:start" },
     { to: "/scenarios", label: "Test cases", icon: <ListChecks size={18} /> },
+    { to: "/scenarios/propose", label: "Propose test cases", icon: <Sparkles size={18} />, needs: "catalogue:write" },
     { to: "/import", label: "Bulk import", icon: <Upload size={18} />, needs: "catalogue:write" },
     { to: "/suites", label: "Suites", icon: <Layers size={18} /> },
   ] },

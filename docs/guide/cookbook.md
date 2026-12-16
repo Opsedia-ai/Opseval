@@ -51,6 +51,29 @@ scorers:
   - {id: security.policy_adherence, threshold: 1.0}
 ```
 
+## Propose test cases from your agent's documents
+
+Give a model the documents that describe your agent (its job, rules and tools) and it
+proposes draft test cases. Set a generator model first (the console's **Models** page, or
+`OPSEVAL_GENERATOR_BASE_URL`, `OPSEVAL_GENERATOR_MODEL` and `OPSEVAL_GENERATOR_API_KEY`; its
+host must be in `OPSEVAL_ALLOWED_HOSTS`, since it receives the documents). Then use the
+console's **Propose test cases** page, or:
+
+```bash
+opseval generate --from docs/agent.md --profile profile.yaml --count 10
+opseval accept drafts/refund-damaged-order.yaml --by "your name"
+```
+
+Drafts are written to `drafts/` and run nowhere until accepted: no folder run picks them up,
+and a suite does only when an `include` starts with `drafts/`. Each one passes the same checks
+as a test case you write, never allows an irreversible action, and keeps a `provenance:` block
+(the model, a hash of the prompt and a SHA-256 of each source, never a copy) after you accept
+it. The model reads only your documents, never your agent's answers, so it cannot copy a bug
+into an expected result. Transcripts (`.jsonl`) hold real customers' words: they are refused
+unless you pass `--transcripts-contain-personal-data acknowledged`, credentials are removed
+first, and a draft that copies 20 characters from one is flagged. Use only material your team
+owns or may use.
+
 ## Run one scenario over many rows, languages and personas
 
 A scenario with `dataset:` runs once per row of a CSV (header row) or JSONL file (one flat

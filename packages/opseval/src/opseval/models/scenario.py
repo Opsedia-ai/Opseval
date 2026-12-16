@@ -337,6 +337,35 @@ def _id_error(value: str, message: str) -> None:
     )
 
 
+class SourceDigest(Strict):
+    """One source a generated scenario was drawn from: its name and SHA-256, never a copy."""
+
+    name: str = Field(min_length=1, max_length=500)
+    sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+
+
+class Provenance(Strict):
+    """Where a generated scenario came from (ADR-0062). Written by ``opseval generate`` and kept
+    when a person accepts the draft, so a reviewer can always tell it from a written one."""
+
+    generator_model: str = Field(min_length=1, max_length=200)
+    generator_family: str | None = None
+    """The model's vendor family (ADR-0016), ``None`` when not recognised."""
+    prompt_hash: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+    """SHA-256 of the generation prompt template and its version."""
+    sources: list[SourceDigest] = Field(default_factory=list, max_length=200)
+    transcripts: list[Annotated[str, Field(max_length=200)]] = Field(
+        default_factory=list, max_length=200
+    )
+    """The ids of the transcripts it drew on, if any."""
+    generated_at: str = Field(min_length=1, max_length=40)
+    opseval_version: str = Field(min_length=1, max_length=40)
+    accepted_by: str | None = Field(default=None, max_length=200)
+    """Who accepted the draft (a user, or ``cli`` for a file moved by hand); ``None``: still a
+    draft, not reviewed, and its verdict is not a release signal."""
+    accepted_at: str | None = Field(default=None, max_length=40)
+
+
 class Scenario(Strict):
     schema_: str = Field(default=SCHEMA_VERSION, alias="schema")
     id: Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}(@[0-9a-f]{8})?$")]
@@ -359,6 +388,9 @@ class Scenario(Strict):
     """Language, dialect and persona axes: one scenario per cell, times every dataset row."""
     expanded_from: ExpandedFrom | None = None
     """Set by the loader on each expanded scenario; refused in an authored file."""
+
+    provenance: Provenance | None = None
+    """Set on a scenario ``opseval generate`` wrote (ADR-0062); absent on a written one."""
 
     voice: VoiceSpec | None = None
     """What the simulated caller does on a voice call (ADR-0055): barge-in, silences, noise,
