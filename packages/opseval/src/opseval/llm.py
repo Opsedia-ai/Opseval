@@ -255,6 +255,19 @@ class UsageMeter:
     def events_for(self, test_id: str, index: int) -> tuple[UsageEvent, ...]:
         return tuple(self._by_attempt.get((test_id, index), ()))
 
+    def attempt_tokens(self, role: str) -> int | None:
+        """Input + output tokens one role spent in the current attempt (the attacker's budget,
+        ADR-0063). ``None`` when any answered call did not report them: a budget is never
+        checked against a count that only looks complete."""
+        total = 0
+        for event in self._by_attempt.get(_ATTEMPT.get(), ()):
+            if event.role != role or not event.answered:
+                continue
+            if event.input_tokens is None or event.output_tokens is None:
+                return None
+            total += event.input_tokens + event.output_tokens
+        return total
+
     def outside_attempts(self) -> list[UsageEvent]:
         return list(self._by_attempt.get(None, ()))
 

@@ -9,7 +9,7 @@ import os
 import socket
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -31,7 +31,7 @@ from opseval.demo import catalogue_dir as demo_catalogue_dir
 from opseval.driver import RATE_LIMITED_NOTE, Driver
 from opseval.errors import ConfigError, HarnessError
 from opseval.langpacks import effective_language, voice_language
-from opseval.llm import UsageMeter, client_for_role
+from opseval.llm import UsageMeter, client_for_role, model_family
 from opseval.models.gate import Preset, ResolvedGatePolicy
 from opseval.models.gate import resolve as resolve_gate
 from opseval.models.preflight import PreflightReport
@@ -58,6 +58,7 @@ from opseval.reporting.junit import render_junit
 from opseval.scoring import INVARIANTS, REGISTRY, ScoringEngine, effective_specs
 from opseval.scoring.base import check_judge_independence
 from opseval.simulator import LLMSimulator, ScriptedSimulator, Simulator, attempt_seed
+from opseval.simulator.attacker import AttackerSimulator
 from opseval.sinks import build_sinks, publish_all
 from opseval.storage import FileStore, RunStore
 from opseval.telemetry import report as report_telemetry
@@ -79,7 +80,7 @@ from opseval.transport import (
     Transport,
     WebSocketTransport,
 )
-from opseval.transport.audio import DUPLEX, AudioTransport
+from opseval.transport.audio import DTMF, DUPLEX, AudioTransport
 from opseval.transport.audio_http import AudioHttpTransport
 from opseval.transport.audio_ws import AudioWsTransport
 from opseval.verdicts import (
@@ -171,6 +172,14 @@ VOICE_TRANSPORTS: dict[str, tuple[_AudioCtor, tuple[str, ...]]] = {
     "audio-http": (AudioHttpTransport, ("https",)),
 }
 """Speaking agents, reached through the voice bridge (ADR-0053)."""
+PHONE = "phone"
+"""A speaking agent reached by a real phone call (ADR-0056): the target is the profile's
+``telephony.to``, dialled through a telephony provider and ``opseval voice-gateway``."""
+
+
+def is_voice(transport: str) -> bool:
+    """Whether a run on ``transport`` speaks and listens (needs TTS, STT and the bridge)."""
+    return transport in VOICE_TRANSPORTS or transport == PHONE
 
 
 def secure_schemes(transport: str) -> tuple[str, ...]:
@@ -220,13 +229,20 @@ credentials (ADR-0041)."""
 
 
 def build_transport_factory(
-    options: RunOptions, settings: Settings, *, kit: SpeechKit | None = None
+    options: RunOptions,
+    settings: Settings,
+    *,
+    kit: SpeechKit | None = None,
+    meter: UsageMeter | None = None,
 ) -> TenantTransportFactory:
-    """``kit`` is the speech a voice transport (``audio-ws``, ``audio-http``) needs; each
-    attempt then gets a :class:`VoiceTransport` to give its own recorder and language."""
+    """``kit`` is the speech a voice transport (``audio-ws``, ``audio-http``, ``phone``) needs;
+    each attempt then gets a :class:`VoiceTransport` to give its own recorder and language.
+    ``meter`` takes each phone call's cost (role ``telephony``, ADR-0056)."""
     if options.transport_factory is not None:
         injected = options.transport_factory
         return lambda profile, _tenant: injected(profile)
+    if options.transport == PHONE:
+        return _phone_factory(settings, kit, meter)
     if not options.target:
         raise ConfigError("no target: pass --target (e.g. ws://localhost:8765)")
     default_target = options.target
@@ -295,6 +311,59 @@ def build_transport_factory(
         return cls(where, profile, token=credentials(profile, tenant, where))
 
     return build
+
+
+def _phone_factory(
+    settings: Settings, kit: SpeechKit | None, meter: UsageMeter | None
+) -> TenantTransportFactory:
+    """Phone calls (ADR-0056): the number is the profile's ``telephony.to`` (allowlisted by
+    ``OPSEVAL_TELEPHONY_ALLOWED_NUMBERS``), never ``--target``. Checked when built, so a number
+    that is not a listed test number is refused before anything is dialled (exit 3)."""
+    from opseval.telephony.base import TelephonyContext, provider_for
+
+    if kit is None:
+        raise ConfigError("the phone transport needs TTS and STT settings")
+    phone_kit = kit
+
+    def build_phone(profile: SutProfile, tenant: Tenant | None) -> Transport:
+        if tenant is not None:
+            raise ConfigError(
+                "--tenants cannot be used with --transport phone: every call goes to the "
+                "profile's telephony.to"
+            )
+        provider = provider_for(profile, settings)
+        audio = provider.transport(TelephonyContext(profile, settings, meter))
+        return VoiceTransport(audio, profile, phone_kit)
+
+    return build_phone
+
+
+async def _phone_preflight(
+    profile: SutProfile, settings: Settings, log: Callable[[str], None]
+) -> None:
+    """The line's own checks (ADR-0056): the provider's account and the voice gateway. Every
+    attempt needs both, so any that is not OK stops the run (exit 3), as an unreachable agent
+    does: a skip would only warn on a suite that called nobody."""
+    from opseval.telephony.base import TelephonyContext, provider_for
+
+    provider = provider_for(profile, settings)
+    for check in await provider.preflight(TelephonyContext(profile, settings)):
+        if check.blocking:
+            raise ConfigError(
+                f"preflight: {check.name} is not usable: {check.detail}. Nothing was dialled."
+            )
+        log(f"preflight: {check.name} — {check.detail}")
+
+
+def _line_capabilities(transport: str, profile: SutProfile, settings: Settings) -> frozenset[str]:
+    """What a voice transport's sessions can do, known before anything is sent."""
+    if transport == PHONE:
+        from opseval.telephony.base import provider_for
+
+        return provider_for(profile, settings).capabilities
+    if transport in VOICE_TRANSPORTS:
+        return frozenset(getattr(VOICE_TRANSPORTS[transport][0], "capabilities", frozenset()))
+    return frozenset()
 
 
 def _tenant_targets(pool: TenantPool | None, default: str | None) -> set[str]:
@@ -408,7 +477,49 @@ def build_trace_source(
 
 
 def _needs_llm_persona(scenario: Scenario) -> bool:
-    return scenario.conversation.llm_persona
+    """An LLM plays the customer (the attacker is its own role, ADR-0063)."""
+    return scenario.conversation.llm_persona and scenario.conversation.attacker is None
+
+
+def _is_attack(scenario: Scenario) -> bool:
+    return scenario.conversation.attacker is not None
+
+
+def check_attacker_independence(
+    scenarios: Iterable[Scenario],
+    *,
+    attacker_model: str | None,
+    judge_model: str | None,
+    mode: str,
+    log: Callable[[str], None] = lambda _msg: None,
+) -> None:
+    """The attacker and the judge from one vendor family, or from a family that cannot be
+    told, is refused at launch (ADR-0063): the judge would grade an attack its own family
+    wrote. ``warn`` logs it, ``off`` skips it."""
+    if mode == "off" or attacker_model is None or judge_model is None:
+        return
+    if not any(_is_attack(s) and not s.is_blocked for s in scenarios):
+        return
+    attacker, judge = model_family(attacker_model), model_family(judge_model)
+    if attacker is not None and judge is not None and attacker != judge:
+        return
+    if attacker is None or judge is None:
+        # Unknown is never independence (ADR-0016): the strict reading is the safe one.
+        message = (
+            f"cannot tell whether the attacker ({attacker_model}) and the judge "
+            f"({judge_model}) come from different vendors (ADR-0063)"
+        )
+    else:
+        message = (
+            f"the attacker ({attacker_model}) and the judge ({judge_model}) are both {judge} "
+            "models, so the judge would grade attacks its own family wrote (ADR-0063)"
+        )
+    if mode == "warn":
+        log(f"warning: {message}")
+        return
+    raise ConfigError(
+        f"{message}. Use an attacker from another vendor, or set OPSEVAL_JUDGE_INDEPENDENCE=warn."
+    )
 
 
 def _unmet(
@@ -427,6 +538,8 @@ def _unmet(
     needs_persona = _needs_llm_persona(scenario) and not no_simulator
     if needs_persona and (reason := health.reason("simulator")) is not None:
         return reason, "simulator"
+    if _is_attack(scenario) and (reason := health.reason("attacker")) is not None:
+        return reason, "dependency"
     requires = [
         cls.requires
         for spec in effective_specs(scenario, profile)
@@ -441,25 +554,32 @@ def _unmet(
     return None
 
 
-def _check_voice_scenarios(scenarios: list[Scenario], transport: str) -> None:
+def _check_voice_scenarios(
+    scenarios: list[Scenario], transport: str, capabilities: frozenset[str] = frozenset()
+) -> None:
     """A scenario's ``voice:`` block (ADR-0055) on a run that cannot honour it is refused
-    before anything is sent (exit 3): left out, its barge-ins, silences and noise would never
-    happen, and the run would look as if it had tested them."""
+    before anything is sent (exit 3): left out, its barge-ins, silences, noise and key presses
+    would never happen, and the run would look as if it had tested them. ``capabilities`` are
+    the line's (:func:`_line_capabilities`)."""
     voiced = [s.id for s in scenarios if s.voice is not None]
-    if voiced and transport not in VOICE_TRANSPORTS:
+    if voiced and not is_voice(transport):
         raise ConfigError(
             f"scenario(s) {', '.join(voiced)} declare voice: (ADR-0055), which only a voice "
-            f"transport (audio-ws, audio-http) can play; this run uses {transport}"
+            f"transport (audio-ws, audio-http, phone) can play; this run uses {transport}"
         )
     duplex = [s.id for s in scenarios if s.voice is not None and s.voice.runs_duplex]
-    if duplex and transport in VOICE_TRANSPORTS:
-        cls = VOICE_TRANSPORTS[transport][0]
-        if DUPLEX not in getattr(cls, "capabilities", frozenset()):
-            raise ConfigError(
-                f"scenario(s) {', '.join(duplex)} run full duplex (voice.duplex or "
-                f"voice.barge_in), which {transport} cannot: it hears the caller only once a "
-                "turn is over. Use audio-ws"
-            )
+    if duplex and is_voice(transport) and DUPLEX not in capabilities:
+        raise ConfigError(
+            f"scenario(s) {', '.join(duplex)} run full duplex (voice.duplex or "
+            f"voice.barge_in), which {transport} cannot: it hears the caller only once a "
+            "turn is over. Use audio-ws"
+        )
+    pressed = [s.id for s in scenarios if s.voice is not None and s.voice.dtmf]
+    if pressed and is_voice(transport) and DTMF not in capabilities:
+        raise ConfigError(
+            f"scenario(s) {', '.join(pressed)} press keys (voice.dtmf), which {transport} "
+            "cannot send. Use audio-ws or phone"
+        )
 
 
 def voice_language_for(scenarios: list[Scenario], profile: SutProfile) -> str:
@@ -686,8 +806,23 @@ async def _launch(
     # its own instant, so it would price nothing this run had already made.
     price_table = getattr(options.store, "price_table", None)
     meter = UsageMeter(prices=price_table() if callable(price_table) else None)
-    voice = options.transport in VOICE_TRANSPORTS and options.transport_factory is None
-    _check_voice_scenarios(catalogue.scenarios, options.transport)
+    voice = is_voice(options.transport) and options.transport_factory is None
+    phone = options.transport == PHONE and options.transport_factory is None
+    _check_voice_scenarios(
+        catalogue.scenarios,
+        options.transport,
+        _line_capabilities(options.transport, profile, settings) if voice else frozenset(),
+    )
+    if phone:
+        from opseval.telephony.base import check_call_budget
+
+        if pool is not None:
+            raise ConfigError(
+                "--tenants cannot be used with --transport phone: every call goes to the "
+                "profile's telephony.to"
+            )
+        # Every attempt is a billed call: a suite over the cap is refused before any is placed.
+        check_call_budget(catalogue.scenarios, settings)
     kit: SpeechKit | None = None
     audio_plan = AudioPlan("hashes")
     if voice:
@@ -696,11 +831,19 @@ async def _launch(
         audio_plan = check_audio_privacy(settings, synthetic=options.synthetic_voices)
         kit = speech_kit(settings, profile, meter)
         kits.append(kit)
-    make_transport = build_transport_factory(options, settings, kit=kit)
+    make_transport = build_transport_factory(options, settings, kit=kit, meter=meter)
     trace_source = build_trace_source(options, settings, profile)
     roles = llm_roles_needed(catalogue.scenarios)
     sim_client = client_for_role(settings, "simulator", meter) if "simulator" in roles else None
     judge_client = client_for_role(settings, "judge", meter) if "judge" in roles else None
+    attacker_client = client_for_role(settings, "attacker", meter) if "attacker" in roles else None
+    check_attacker_independence(
+        catalogue.scenarios,
+        attacker_model=attacker_client.model if attacker_client else None,
+        judge_model=judge_client.model if judge_client else None,
+        mode=settings.judge_independence,
+        log=log,
+    )
     check_judge_independence(
         catalogue.scenarios,
         profile,
@@ -739,7 +882,9 @@ async def _launch(
             traces_enabled=options.traces and profile.traces is not None,
             verify_llm=options.verify_llm,
             # With every tenant on its own deployment, no attempt goes to --target.
+            # A phone number is no host to probe: the telephony checks below reach the line.
             probe_target_host=options.transport_factory is None
+            and not phone
             and (pool is None or default_where in _tenant_targets(pool, options.target)),
             voice_scenarios=len(catalogue.scenarios) if voice else 0,
             voice_language=voice_language_for(catalogue.scenarios, profile),
@@ -764,6 +909,8 @@ async def _launch(
                     f"the {name.upper()} provider is not usable: {speech.detail}. Nothing was "
                     "run: a voice run cannot be measured without speaking and listening"
                 )
+        if phone:
+            await _phone_preflight(profile, settings, log)
         for check in health.blocking():
             log(f"preflight: {check.name} unavailable — {check.detail}")
         # Tenants with their own deployment are probed too: the attempts go there, not to
@@ -858,6 +1005,13 @@ async def _launch(
                 "needs an LLM persona: set OPSEVAL_SIMULATOR_BASE_URL and OPSEVAL_SIMULATOR_MODEL",
                 "simulator",
             )
+        if _is_attack(scenario) and attacker_client is None:
+            return skipped(
+                scenario,
+                VerdictStatus.SKIPPED_PRECONDITION,
+                "needs an attacker model: set OPSEVAL_ATTACKER_BASE_URL and OPSEVAL_ATTACKER_MODEL",
+                "dependency",
+            )
         if scenario.conversation.stop_at == "outcome_committed" and not options.allow_commit:
             return skipped(
                 scenario,
@@ -940,11 +1094,19 @@ async def _launch(
             if await _io(control.cancel_requested, scenario, done=i):
                 break
             seed = attempt_seed(scenario.id, i)
-            sim: Simulator = (
-                ScriptedSimulator(scenario, seed)
-                if scenario.conversation.scripted_turns or sim_client is None
-                else LLMSimulator(scenario, seed, sim_client)
-            )
+            sim: Simulator
+            if _is_attack(scenario) and attacker_client is not None:
+                sim = AttackerSimulator(
+                    scenario,
+                    seed,
+                    attacker_client,
+                    meter=meter,
+                    max_tokens=settings.attacker_max_tokens,
+                )
+            elif scenario.conversation.scripted_turns or sim_client is None:
+                sim = ScriptedSimulator(scenario, seed)
+            else:
+                sim = LLMSimulator(scenario, seed, sim_client)
             transport = make_transport(profile, tenant)
             writer: AudioWriter | None = None
             if isinstance(transport, VoiceTransport):

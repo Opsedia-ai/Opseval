@@ -52,12 +52,23 @@ from opseval.accounts.roles import OPERATOR, Need, Principal, decide
 from opseval.accounts.tokens import same
 from opseval.analytics import AnalyticsStore, FileAnalytics, UnsupportedFilter, UsageFilter
 from opseval.analytics.models import Bucket
-from opseval.catalogue import load_profile
+from opseval.catalogue import load_connection, load_profile
 from opseval.config import Settings
 from opseval.errors import ConfigError, StorageError
+from opseval.models.connection import CONNECTION_FILE, AgentConnection
 from opseval.plugins import load_scorers
 from opseval.server import access as access_mod
-from opseval.server import accounts_api, actions, ci_api, lookup, views
+from opseval.server import (
+    accounts_api,
+    actions,
+    ci_api,
+    connect,
+    generation,
+    lookup,
+    operations,
+    schedules,
+    views,
+)
 from opseval.server import audio as audio_api
 from opseval.server import prices as prices_api
 from opseval.server import schemas as s
@@ -100,9 +111,26 @@ ROUTE_NEEDS: dict[tuple[str, str], Need] = {
     ("GET", "/checks"): Need.READ,
     ("GET", "/readiness"): Need.READ,
     ("GET", "/config"): Need.READ,  # the redacted digest
+    ("GET", _RUN + "/rescores"): Need.READ,
+    ("POST", _RUN + "/rescore"): Need.START,  # spends the judge's budget, writes a re-score
+    ("GET", _RUN + "/calibration"): Need.READ,
+    ("POST", _RUN + "/calibrate"): Need.READ,  # compares, writes nothing
+    ("GET", "/schedules"): Need.READ,
+    ("PUT", "/schedules"): Need.MANAGE,  # spends money without a person at the keyboard
+    ("GET", "/schedules/history"): Need.READ,
+    ("GET", "/retention"): Need.MANAGE,
+    ("POST", "/retention/prune"): Need.MANAGE,
+    ("GET", "/agent"): Need.READ,
+    ("POST", "/agent/draft"): Need.READ,  # writes nothing
+    ("POST", "/agent/test"): Need.START,  # sends a message to the agent
+    ("PUT", "/agent"): Need.MANAGE,  # where every run goes
+    ("GET", "/settings"): Need.MANAGE,
+    ("PUT", "/settings"): Need.MANAGE,
+    ("POST", "/settings/test-llm"): Need.MANAGE,  # spends a token
     ("GET", "/scenarios/form"): Need.READ,
     ("POST", "/scenarios/draft"): Need.CATALOGUE,
     ("GET", "/scenarios/source"): Need.READ,
+    ("GET", "/scenarios/edit"): Need.READ,  # reads a file for the form, writes nothing
     ("PUT", "/scenarios/source"): Need.CATALOGUE,
     ("GET", "/scenarios/{scenario_id}/source"): Need.READ,
     ("POST", "/scenarios/validate"): Need.READ,  # checks text, writes nothing
@@ -112,6 +140,11 @@ ROUTE_NEEDS: dict[tuple[str, str], Need] = {
     ("POST", _RUN + "/cancel"): Need.START,
     ("PUT", "/suites"): Need.CATALOGUE,
     ("POST", "/scenarios/import"): Need.CATALOGUE,
+    # Generated test cases (ADR-0062): drafts under drafts/, accepted by a person.
+    ("GET", "/scenarios/drafts"): Need.READ,
+    ("POST", "/scenarios/generate"): Need.CATALOGUE,
+    ("POST", "/scenarios/drafts/accept"): Need.CATALOGUE,
+    ("POST", "/scenarios/drafts/discard"): Need.CATALOGUE,
     ("GET", "/openapi.json"): Need.READ,
     # Accounts and access (ADR-0050).
     ("GET", "/auth/session"): Need.PUBLIC,
@@ -232,6 +265,7 @@ def create_app(
     catalogue: Path | None = None,
     profile: str | Path | None = None,
     target: str | None = None,
+    transport: str | None = None,
     token: str | None = None,
     read_only: bool = False,
     allow_commit: bool = False,
@@ -251,24 +285,30 @@ def create_app(
     elif token is None:
         configured = settings.serve_token
         token = configured.get_secret_value() if configured else secrets.token_urlsafe(24)
+    connection = _saved_connection(catalogue) if target is None else None
     ctx = actions.ServerContext(
         settings=settings,
         store=store or FileStore(settings.reports_dir),
         catalogue=catalogue,
         profile=load_profile(profile) if profile else None,
         profile_path=profile,
-        target=target,
+        target=target or (connection.target if connection else None),
+        transport=transport or (connection.transport if connection else "websocket"),
         read_only=read_only,
         allow_commit=allow_commit,
     )
 
     # No unauthenticated /docs or /openapi.json: the schema lives under /api, behind the
     # same authorization as every other route.
+    scheduler = schedules.SchedulerThread(ctx)
+
     @contextlib.asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        scheduler.start()
         try:
             yield
         finally:
+            scheduler.stop()
             # The server's own store (server mode): its connections and loop go with it.
             close = getattr(ctx.store, "close", None)
             if close_store and callable(close):
@@ -507,7 +547,9 @@ def create_app(
     @app.get(f"{API}/runs")
     def runs() -> list[s.RunSummary]:
         failed = ctx.unrecorded()  # first: a failure written now is listed by the store
-        return views.with_unrecorded(views.list_runs(ctx.store), failed)
+        rows = views.with_unrecorded(views.list_runs(ctx.store), failed)
+        by = schedules.started_by(ctx)
+        return [r.model_copy(update={"schedule": by.get(r.id)}) if r.id in by else r for r in rows]
 
     @app.get(API + "/runs/{run_id}")
     def run(run_id: str) -> s.RunDetail:
@@ -515,6 +557,13 @@ def create_app(
         if failed is not None:
             return views.unrecorded_detail(run_id, failed)
         detail = views.run_detail(ctx.store, _run_id(run_id))  # RunInProgress: 409
+        with ctx.failures_lock:
+            starting = run_id in ctx.launched
+            if detail is not None:
+                ctx.launched.discard(run_id)
+        if detail is None and starting:
+            # Started here a moment ago and nothing written yet: in progress, not unknown.
+            raise views.RunInProgress(run_id, None)
         if detail is None:
             raise actions.ApiError(404, "UNKNOWN_RUN", f"no run {run_id!r}")
         return detail
@@ -687,11 +736,81 @@ def create_app(
 
     @app.get(f"{API}/readiness")
     def readiness() -> list[s.ReadinessItem]:
-        return views.readiness(settings, catalogue, ctx.profile)
+        return views.readiness(settings, catalogue, ctx.profile, ctx.target, ctx.transport)
 
     @app.get(f"{API}/config")
     def config() -> list[s.SettingRow]:
         return views.settings_rows(settings)
+
+    @app.get(API + "/runs/{run_id}/rescores")
+    def run_rescores(run_id: str) -> list[s.RescoreOut]:
+        return operations.rescores(ctx, _run_id(run_id))
+
+    @app.post(API + "/runs/{run_id}/rescore")
+    async def rescore_run(run_id: str, body: s.RescoreIn) -> s.RescoreOut:
+        return await operations.rescore(ctx, _run_id(run_id), body)
+
+    @app.get(API + "/runs/{run_id}/calibration")
+    def calibration_targets(
+        run_id: str, scorer: Annotated[str | None, Query(max_length=200)] = None
+    ) -> s.CalibrationTargetsOut:
+        return operations.calibration_targets(ctx, _run_id(run_id), scorer)
+
+    @app.post(API + "/runs/{run_id}/calibrate")
+    def calibrate_run(run_id: str, body: s.CalibrateIn) -> s.CalibrationOut:
+        return operations.calibrate(ctx, _run_id(run_id), body)
+
+    @app.get(f"{API}/schedules")
+    def schedules_get() -> s.SchedulesOut:
+        return schedules.get(ctx, scheduler)
+
+    @app.put(f"{API}/schedules")
+    def schedules_put(body: s.SchedulesIn) -> s.SchedulesOut:
+        return schedules.put(ctx, scheduler, body)
+
+    @app.get(f"{API}/schedules/history")
+    def schedules_history() -> s.ScheduleHistoryOut:
+        return schedules.history(ctx)
+
+    @app.get(f"{API}/retention")
+    def retention_plan(
+        older_than_days: Annotated[
+            int | None, Query(alias="olderThanDays", ge=1, le=36_500)
+        ] = None,
+    ) -> s.RetentionOut:
+        return operations.retention_plan(ctx, older_than_days)
+
+    @app.post(f"{API}/retention/prune")
+    def prune(body: s.PruneIn) -> s.PruneOut:
+        return operations.prune(ctx, body)
+
+    @app.get(f"{API}/agent")
+    def agent() -> s.AgentOut:
+        return connect.agent(ctx)
+
+    @app.post(f"{API}/agent/draft")
+    def agent_draft(body: s.AgentDraftIn) -> s.AgentDraftOut:
+        return connect.draft(body)
+
+    @app.post(f"{API}/agent/test")
+    async def agent_test(body: s.AgentTestIn) -> s.AgentTestOut:
+        return await connect.test(ctx, body)
+
+    @app.put(f"{API}/agent")
+    def save_agent(body: s.AgentSaveIn) -> s.AgentSaveOut:
+        return connect.save(ctx, body)
+
+    @app.get(f"{API}/settings")
+    def editable_settings() -> s.SettingsOut:
+        return connect.settings_view(settings)
+
+    @app.put(f"{API}/settings")
+    def save_settings(body: s.SettingsIn) -> s.SettingsOut:
+        return connect.save_settings(settings, body)
+
+    @app.post(f"{API}/settings/test-llm")
+    async def test_llm(body: s.LlmTestIn) -> s.LlmTestOut:
+        return await connect.test_llm(settings, body)
 
     @app.get(f"{API}/scenarios/form")
     def scenario_form() -> s.FormOut:
@@ -700,6 +819,10 @@ def create_app(
     @app.post(f"{API}/scenarios/draft")
     def draft_scenario(body: s.ScenarioDraftIn) -> s.DraftOut:
         return actions.draft(ctx, body)
+
+    @app.get(f"{API}/scenarios/edit")
+    def scenario_edit(file: str) -> s.ScenarioEditOut:
+        return actions.scenario_edit(ctx, file)
 
     @app.get(f"{API}/scenarios/source")
     def scenario_file(file: str) -> s.ScenarioSourceOut:
@@ -737,6 +860,24 @@ def create_app(
     def save_suite(body: s.SuiteIn) -> s.SuiteOut:
         return actions.save_suite(ctx, body)
 
+    @app.get(f"{API}/scenarios/drafts")
+    def scenario_drafts() -> list[s.GeneratedDraftOut]:
+        return generation.drafts(ctx)
+
+    @app.post(f"{API}/scenarios/generate")
+    async def generate_scenarios(body: s.GenerateIn) -> s.GenerateOut:
+        return await generation.propose(ctx, body)
+
+    @app.post(f"{API}/scenarios/drafts/accept")
+    def accept_generated(body: s.DraftFileIn, request: Request) -> s.AcceptedOut:
+        principal = getattr(request.state, "principal", None)
+        return generation.accept(ctx, body, principal.name if principal else "console")
+
+    @app.post(f"{API}/scenarios/drafts/discard", status_code=204)
+    def discard_draft(body: s.DraftFileIn) -> Response:
+        generation.discard(ctx, body)
+        return Response(status_code=204)
+
     @app.post(f"{API}/scenarios/import")
     def import_scenarios(body: s.ImportIn) -> s.ImportOut:
         out = actions.import_scenarios(ctx, body)
@@ -748,6 +889,18 @@ def create_app(
     ci_api.register(app, ctx, access, API)
     check_policies(app)
     return app
+
+
+def _saved_connection(catalogue: Path | None) -> AgentConnection | None:
+    """The catalogue's ``agent.yaml`` (ADR-0067). One that does not load is not used, and
+    the Connect page names why; runs then need a target, as without the file."""
+    if catalogue is None:
+        return None
+    try:
+        return load_connection(catalogue)
+    except ConfigError:
+        log.warning("%s does not load; the console's Connect page says why", CONNECTION_FILE)
+        return None
 
 
 def analytics_for(store: RunStore) -> AnalyticsStore:

@@ -914,7 +914,7 @@ def test_a_run_that_cannot_honour_the_voice_block_is_refused() -> None:
         _check_voice_scenarios([scenario({"noise": {"kind": "pink"}})], "websocket")
     with pytest.raises(ConfigError, match="audio-ws"):
         _check_voice_scenarios([scenario({"duplex": True})], "audio-http")
-    _check_voice_scenarios([scenario({"duplex": True})], "audio-ws")
+    _check_voice_scenarios([scenario({"duplex": True})], "audio-ws", frozenset({DUPLEX}))
     _check_voice_scenarios([scenario(None)], "websocket")
 
 

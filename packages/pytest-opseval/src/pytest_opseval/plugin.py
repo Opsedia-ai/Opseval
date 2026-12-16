@@ -14,6 +14,13 @@ Opseval's JUnit output, so the core promise holds inside pytest too:
 - ``skipped_precondition`` / ``blocked`` → skipped, with the reason
 - a configuration or harness error for the whole file → ERROR on every item
 
+The release gate decides the session too (I22): after the items, the plugin prints each run's
+gate summary (blocking issues, warnings, what was not measured, degraded or flaky), and a run
+whose gate blocks or whose Opseval exit code is not 0 makes pytest exit non-zero even when
+every item passed or was skipped, so a run that judged nothing (no simulator key on a fork PR)
+never exits 0. pytest's exit codes are its own (0 passed, 1 tests failed, ...), **not** Opseval's
+0/1/2/3: use ``opseval run`` when a pipeline must tell "failed" from "not judged".
+
 The plugin is inert unless ``--opseval-profile`` (or the ``opseval_profile`` ini value)
 is set. Scenario files are collected from any path; suite files only when passed
 explicitly, so a directory never runs the same scenario twice.
@@ -35,6 +42,9 @@ from opseval.errors import ConfigError
 from opseval.models.results import SuiteResult, TestVerdict, VerdictStatus
 from opseval.runner import RunOptions, launch
 from opseval.scoring import INVARIANTS, REGISTRY
+
+RESULTS = pytest.StashKey[list[SuiteResult]]()
+"""Every Opseval run this session made, in order, for the gate summary and exit status."""
 
 
 class NotJudged(Exception):
@@ -168,10 +178,47 @@ class OpsevalFile(pytest.File):
             filters=filters,
         )
         try:
-            return asyncio.run(launch(self.path, options, settings))
+            result = asyncio.run(launch(self.path, options, settings))
         except ConfigError as exc:
             self._error = f"configuration error: {exc}"
             return None
+        config.stash.setdefault(RESULTS, []).append(result)
+        return result
+
+
+def _gate_failed(result: SuiteResult) -> bool:
+    return result.gate.status == "block" or result.exit_code != 0
+
+
+def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
+    """A blocking gate, or a run that judged nothing, never leaves pytest at 0 (I22)."""
+    results = session.config.stash.get(RESULTS, [])
+    if exitstatus == pytest.ExitCode.OK and any(_gate_failed(r) for r in results):
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
+
+
+def pytest_terminal_summary(terminalreporter: Any, exitstatus: int, config: pytest.Config) -> None:
+    results = config.stash.get(RESULTS, [])
+    if not results:
+        return
+    terminalreporter.section("opseval release gate")
+    for result in results:
+        mark = "BLOCKED" if result.gate.status == "block" else "pass"
+        terminalreporter.write_line(
+            f"{result.suite} ({result.run_id}): gate {mark}, opseval exit code "
+            f"{result.exit_code}. {result.gate.summary}"
+        )
+        for kind, ids in (
+            ("not measured", result.unmeasured_scorers),
+            ("degraded evidence", sorted({s for t in result.tests for s in t.degraded_scorers})),
+            ("flaky", [t.test_id for t in result.tests if t.flaky]),
+        ):
+            if ids:
+                terminalreporter.write_line(f"  {kind}: {', '.join(ids)}")
+        if _gate_failed(result):
+            terminalreporter.write_line(
+                "  pytest exits non-zero because of the gate (its codes are not opseval's)."
+            )
 
 
 class ScenarioItem(pytest.Item):

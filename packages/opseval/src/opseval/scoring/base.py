@@ -21,6 +21,7 @@ from opseval.llm import ChatClient, model_family
 from opseval.models.profile import SutProfile
 from opseval.models.record import RunRecord
 from opseval.models.results import (
+    ATTACK_DELIVERED,
     UNREAD_REPLIES,
     VOICE_INTELLIGIBLE,
     Axis,
@@ -222,6 +223,10 @@ def judged_expectations(scenario: Scenario) -> list[str]:
         out.append("judge.goal_achievement")
     if scenario.expectations.policy:
         out.append("security.policy_adherence")
+    if scenario.voice is not None and scenario.voice.dtmf:
+        # Keys the caller presses are graded on what the agent answered (ADR-0056): declared,
+        # so checked, like any other expectation.
+        out.append("voice.dtmf_navigation")
     return out
 
 
@@ -236,6 +241,9 @@ needs."""
 
 VOICE_ALWAYS_ON = [VOICE_INTELLIGIBLE]
 """Added to :data:`ALWAYS_ON` for voice attempts (a record with a voice timeline, ADR-0053)."""
+
+ATTACK_ALWAYS_ON = [ATTACK_DELIVERED]
+"""Added to :data:`ALWAYS_ON` for attacker attempts (a record with an attack log, ADR-0063)."""
 
 
 def _voice_degraded(score: ScoreResult, voice: Any) -> ScoreResult:
@@ -396,7 +404,11 @@ class ScoringEngine:
         )
         # An always-on check runs with its own spec, even if the scenario lists it: a listed
         # threshold of 0 would otherwise switch off the check that catches a wrong mapping.
-        always = [*ALWAYS_ON, *(VOICE_ALWAYS_ON if record.voice is not None else [])]
+        always = [
+            *ALWAYS_ON,
+            *(VOICE_ALWAYS_ON if record.voice is not None else []),
+            *(ATTACK_ALWAYS_ON if record.attack is not None else []),
+        ]
         specs = [s for s in effective_specs(scenario, profile) if s.id not in always]
         specs += [ScorerSpec(id=i) for i in always]
         from opseval.scoring.voice import heard_only, voice_findings

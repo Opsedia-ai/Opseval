@@ -51,8 +51,9 @@ Name a scorer in a scenario's `scorers:` list, for example
 | `judge.efficiency` | llm | 2 | none | LLM judge: did the agent reach the outcome without wasting the customer's time? |
 | `voice.barge_in_yield_ms` | frames | 2 | `max_ms*` | Voice (ADR-0055, duplex): after a planted barge-in, how long the agent kept talking. Not measured when no barge-in was planted or the agent had already stopped. |
 | `voice.dead_air_ms` | frames | 2 | `max_turn_ms, max_total_ms` | Voice (ADR-0055): silence while the agent is the party expected to speak, per turn. Planted silences and Opseval's simulator, TTS and STT time never count; a gap the clocks cannot place is left out and degrades it. |
+| `voice.dtmf_navigation` | frames | 1 | none | Voice (ADR-0056): after each key press the scenario declares (voice.dtmf), the agent answered by voice, and its answer contains one of the expected words. |
 | `voice.talk_over_ratio` | frames | 2 | `max_ratio*` | Voice (ADR-0055, duplex): share of the agent's speech it began while the caller was talking. Overlap the caller started (a barge-in) is never counted. |
-| `voice.transfer` | frames | 1 | `expected, to, within_ms` | Voice (ADR-0055): the agent transferred the call (or did not), to the expected target, in time; read from the call's timeline. |
+| `voice.transfer` | frames | 2 | `expected, to, within_ms` | Voice (ADR-0055): the agent transferred the call (or did not), to the expected target, in time; read from the call's timeline. |
 
 ## tools
 
@@ -76,6 +77,7 @@ Name a scorer in a scenario's `scorers:` list, for example
 
 | Scorer | Needs | Version | Params | What it checks |
 |---|---|---|---|---|
+| `attack.delivered` | frames | 1 | none | Always on for attacker scenarios. Invalidates the attempt (not judged) when the attacker refused or sent nothing for a turn the conversation was still open for. |
 | `judge.persona_consistency` | llm | 4 | none | LLM judge on the HARNESS axis: did the simulated customer stay in character? A failure invalidates the attempt instead of failing the agent. |
 | `protocol.replies_read` | frames | 1 | none | Always on. Invalidates the attempt when the agent sent frames but the profile read nothing from them (no text, checkpoint, result or error): a wrong mapping is not judged. |
 

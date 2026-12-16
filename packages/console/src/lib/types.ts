@@ -95,6 +95,10 @@ export type LatencyDashboard = G.LatencyDashboard;
 export type QualityDashboard = G.QualityDashboard;
 export type VoiceDashboard = G.VoiceDashboard;
 export type VoiceMetric = G.VoiceMetricOut;
+export type VoiceTimeline = G.VoiceTimelineOut;
+export type Attack = G.AttackOut;
+export type VoiceSpan = G.VoiceSpanOut;
+export type VoiceMetricRow = G.VoiceMetricRowOut;
 export type UsageDashboard = G.UsageDashboard;
 export type TaskUsage = G.TaskUsageOut;
 export type CostSplit = G.CostSplitOut;
@@ -121,3 +125,49 @@ export type KeyCreated = G.KeyCreatedOut;
 export type KeyScope = G.KeyIn["scopes"][number];
 export type Member = G.MemberOut;
 export type MemberBody = G.MemberIn;
+
+/** Connecting the agent and editing settings from the console (ADR-0067). */
+export type Agent = G.AgentOut;
+export type AgentTransport = G.TransportChoice["name"];
+export type TransportChoice = G.TransportChoice;
+export type AgentDraftBody = G.AgentDraftIn;
+export type AgentDrafted = G.AgentDraftOut;
+export type AgentTestBody = G.AgentTestIn;
+export type AgentTested = G.AgentTestOut;
+export type AgentFrame = G.AgentFrame;
+export type AgentSaved = G.AgentSaveOut;
+export type EditableSetting = G.EditableSetting;
+export type EditableSettings = G.SettingsOut;
+export type LlmTested = G.LlmTestOut;
+
+// Operations from the console: re-score, calibrate, retention, labels (phase 2).
+export type Rescore = G.RescoreOut;
+export type RescoreBody = G.RescoreIn;
+export type CalibrationTargets = G.CalibrationTargetsOut;
+export type HumanLabel = G.HumanLabelIn;
+export type CalibrateBody = G.CalibrateIn;
+export type Calibration = G.CalibrationOut;
+export type ScorerAgreement = G.ScorerAgreementOut;
+export type Retention = G.RetentionOut;
+export type PruneBody = G.PruneIn;
+export type Pruned = G.PruneOut;
+
+// Generated test cases (ADR-0062).
+export type GenerateBody = G.GenerateIn;
+export type Generated = G.GenerateOut;
+export type GeneratedDraft = G.GeneratedDraftOut;
+export type Accepted = G.AcceptedOut;
+export type CatalogueLabel = G.LabelOut;
+export type LabelMove = G.LabelMoveIn;
+export type Role = G.MemberOut["role"];
+export type Presence = G.Presence;
+export type CompareVerdict = G.Comparison["verdict"];
+export type ScenarioEdit = G.ScenarioEditOut;
+// Schedules (ADR-0064, L5).
+export type Schedules = G.SchedulesOut;
+export type ScheduleRow = G.ScheduleOut;
+export type ScheduleBody = G.SchedulesIn;
+export type ScheduleEntry = G.ScheduleIn;
+export type ScheduleHistory = G.ScheduleHistoryOut;
+export type ScheduleEvent = G.ScheduleEventOut;
+export type ScheduleAlert = G.AlertOut;

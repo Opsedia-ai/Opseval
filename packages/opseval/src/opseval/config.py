@@ -67,6 +67,29 @@ class Settings(BaseSettings):
     """API key for the judge endpoint, if it needs one."""
     judge_model: str | None = None
     """Model the judges use. Without it, judge scores are not measured."""
+    attacker_base_url: str | None = None
+    """OpenAI-compatible endpoint of the LLM that plays an adaptive attacker (ADR-0063). Its
+    vendor family must differ from the judge's. Its host must be allowlisted."""
+    attacker_api_key: SecretStr | None = None
+    """API key for the attacker endpoint, if it needs one."""
+    attacker_model: str | None = None
+    """Model the attacker uses. Without it, scenarios with ``conversation.attacker`` are
+    refused at launch (exit 3)."""
+    attacker_max_tokens: int = Field(default=20_000, ge=1000, le=500_000)
+    """The most tokens the attacker may spend in one attempt. Reaching it ends the attempt
+    (``attack_budget_exhausted``); the judges then grade what happened."""
+    generator_base_url: str | None = None
+    """OpenAI-compatible endpoint of the LLM that proposes draft scenarios from your documents
+    (ADR-0062, ``opseval generate``). Its host must be allowlisted: it receives the sources."""
+    generator_api_key: SecretStr | None = None
+    """API key for the generator endpoint, if it needs one."""
+    generator_model: str | None = None
+    """Model that proposes draft scenarios. Without it, ``opseval generate`` is refused."""
+    generator_max_tokens: int = Field(default=6000, ge=500, le=64_000)
+    """The most tokens one generator call may write, so one request has a bounded cost."""
+    scheduler: bool = True
+    """``opseval serve`` runs the catalogue's ``schedules.yaml`` (ADR-0064). Only one process
+    per catalogue does (a lock file); set false to leave scheduling to another process."""
     simulator_timeout_seconds: float = Field(default=300.0, gt=0)
     """The most one simulator call (an opening, a reply, a checkpoint decision) may take.
     Simulator time is off the agent's clock; overrunning this is a harness error."""
@@ -157,6 +180,34 @@ class Settings(BaseSettings):
     """``opseval prune`` removes a finished run's recorded audio once the run is older than
     this many days, before the run itself goes (``OPSEVAL_RETENTION_DAYS``). The record keeps
     every turn's hash and transcript, and the audio reads as "pruned", never as missing."""
+
+    # Phone calls (ADR-0056). Opseval dials only numbers listed here, and the provider's
+    # secret and the gateway's control token are secrets.
+    telephony: str = ""
+    """Telephony provider plugins (``opseval.telephony`` entry points) that may be loaded, by
+    name, comma-separated. A profile's ``telephony.provider`` other than the built-in
+    ``twilio`` must be named here: installing a package never places calls on its own."""
+    telephony_allowed_numbers: str = ""
+    """The only numbers a call may be placed to (E.164, comma-separated): the agent's test
+    numbers. A profile whose ``telephony.to`` is not listed is refused (exit 3). There is no
+    wildcard, so Opseval can never dial a real customer."""
+    telephony_max_calls: int = Field(default=50, ge=1, le=10_000)
+    """The most calls one run may place (every attempt of every scenario is one call): a suite
+    that would place more is refused at launch (exit 3), because every call is billed."""
+    twilio_auth_token: SecretStr | None = None
+    """The Twilio account's auth token: authenticates Opseval to Twilio's REST API and verifies
+    the ``X-Twilio-Signature`` of every webhook and media stream the voice gateway receives."""
+    twilio_api_url: str = "https://api.twilio.com"
+    """Twilio's REST API. Its host must be in ``OPSEVAL_ALLOWED_HOSTS`` (TLS)."""
+    twilio_timeout_seconds: float = Field(default=10.0, gt=0, le=120)
+    """How long one Twilio REST request may take. Longer is a harness error, never the
+    agent's timeout."""
+    voice_gateway_url: str = "ws://127.0.0.1:8767"
+    """Where a run reaches ``opseval voice-gateway``'s control channel. Loopback only: the
+    gateway hands each attempt the audio of the call it placed over it."""
+    voice_gateway_token: SecretStr | None = None
+    """The shared secret of the gateway's control channel: both ``opseval voice-gateway`` and
+    the run read it, and the gateway refuses a control connection without it."""
 
     # Trace source: OTLP-JSON spans on disk (ADR-0028)
     otlp_spans_path: str | None = None
@@ -456,11 +507,15 @@ SECRET_FIELDS = (
     "static_token",
     "token_signing_key",
     "simulator_api_key",
+    "generator_api_key",
+    "attacker_api_key",
     "judge_api_key",
     "tts_key",
     "stt_key",
     "stt_second_key",
     "audio_encryption_key",
+    "twilio_auth_token",
+    "voice_gateway_token",
     "langfuse_secret_key",
     "serve_token",
     "oidc_client_secret",

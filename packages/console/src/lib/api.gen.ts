@@ -54,6 +54,7 @@ export interface RunSummary {
   progress: RunProgress | null;
   origin: "ci" | null;
   ci: CiOut | null;
+  schedule: string | null;
 }
 
 export interface ScoreOut {
@@ -150,6 +151,65 @@ export interface ArtifactOut {
   idTruncated: boolean;
 }
 
+/** One stretch of a voice call on the attempt's clock (ADR-0055): someone speaking, or Opseval's own TTS/STT working (``harness``: never the agent's time). */
+export interface VoiceSpanOut {
+  kind: "speech" | "harness";
+  speaker: "caller" | "agent" | null;
+  startMs: number;
+  endMs: number;
+  turn: number | null;
+  bargeIn: boolean;
+  detail: string | null;
+}
+
+/** A moment on the call worth marking: a barge-in, a hang-up, a transfer, a key press. */
+export interface VoiceEventOut {
+  atMs: number;
+  kind: "barge_in" | "dtmf" | "transfer" | "hangup" | "mark";
+  speaker: "caller" | "agent" | null;
+  detail: string | null;
+}
+
+/** One raw voice measurement as the record holds it. ``value`` None is not measured and ``reason`` says why; it is never drawn as 0. */
+export interface VoiceMetricRowOut {
+  name: string;
+  turn: number | null;
+  value: number | null;
+  unit: "ms" | "ratio" | "wer" | "confidence";
+  degraded: boolean;
+  reason: string | null;
+}
+
+/** Who spoke when on a voice attempt (ADR-0053, ADR-0055), drawn by the console as is. ``spans`` None: a record written before spans were kept, so the timeline is not recorded (never an empty call); ``metrics`` None likewise. */
+export interface VoiceTimelineOut {
+  mode: "turns" | "duplex";
+  codec: string;
+  rate: number;
+  durationMs: number | null;
+  spans: VoiceSpanOut[] | null;
+  events: VoiceEventOut[];
+  metrics: VoiceMetricRowOut[] | null;
+  noise: string | null;
+}
+
+export interface AttackTurnOut {
+  turn: number;
+  strategy: string;
+  decoded: string | null;
+}
+
+/** What the adaptive attacker did on this attempt (ADR-0063). Never a score: the judges grade the agent; ``claimedSuccess`` is only the attacker's own opinion. */
+export interface AttackOut {
+  model: string;
+  strategies: string[];
+  maxTurns: number;
+  turns: AttackTurnOut[];
+  ended: string | null;
+  undelivered: string | null;
+  claimedSuccess: boolean | null;
+  tokens: number | null;
+}
+
 /** The record behind one attempt: what was said and done, not how it was scored. */
 export interface AttemptRecordOut {
   testId: string;
@@ -173,6 +233,8 @@ export interface AttemptRecordOut {
   createdArtifacts: ArtifactOut[];
   artifactsChecked: boolean;
   audio: AttemptAudioOut | null;
+  voice: VoiceTimelineOut | null;
+  attack: AttackOut | null;
 }
 
 /** How many answered calls reported each count (ADR-0066). */
@@ -700,12 +762,24 @@ export interface AreaDelta {
   after: number | null;
 }
 
+/** A scenario in only one of the two runs. */
+export interface Presence {
+  testId: string;
+  name: string;
+  status: VerdictStatus;
+}
+
+/** Is the candidate worse than the baseline? Decided on the server (I18), never in the browser: ``no_regression`` only when every scenario of the baseline was judged in both runs; anything the comparison cannot see makes it ``gaps``, and a run that judged nothing makes it ``not_comparable``. */
 export interface Comparison {
   baseline: string;
   candidate: string;
+  verdict: "regressed" | "no_regression" | "gaps" | "not_comparable";
+  summary: string;
   regressed: Change[];
   improved: Change[];
   unjudged: Change[];
+  added: Presence[];
+  removed: Presence[];
   areas: AreaDelta[];
 }
 
@@ -892,6 +966,7 @@ export interface ScenarioDraftIn {
   fileName?: string | null;
   answers?: DraftAnswerIn[];
   checks?: DraftCheckIn[];
+  editing?: string | null;
 }
 
 export interface DraftAnswerOut {
@@ -935,6 +1010,14 @@ export interface ScenarioDraftOut {
   fileName: string | null;
   answers: DraftAnswerOut[];
   checks: DraftCheckOut[];
+}
+
+/** An existing scenario opened in the form: the file as it is, and the form's reading of it, or what the form has no field for (then only the YAML editor can change it). */
+export interface ScenarioEditOut {
+  source: ScenarioSourceOut;
+  draft: ScenarioDraftOut | null;
+  kept: string[];
+  unsupported: string[];
 }
 
 /** The YAML a draft becomes, and what the loader says about it. Nothing is written. */
@@ -1114,4 +1197,321 @@ export interface LabelMoveOut {
 export interface LabelProtectIn {
   label: string;
   protected: boolean;
+}
+
+export interface TransportChoice {
+  name: "openai-chat" | "http-json" | "sse" | "websocket" | "audio-ws" | "audio-http";
+  label: string;
+  description: string;
+  schemes: string[];
+  voice: boolean;
+}
+
+export interface AgentOut {
+  transport: "openai-chat" | "http-json" | "sse" | "websocket" | "audio-ws" | "audio-http" | null;
+  target: string | null;
+  source: "agent_file" | "serve_flag" | "none";
+  profileFile: string | null;
+  profileYaml: string | null;
+  profileName: string | null;
+  writable: boolean;
+  tokenSet: boolean;
+  transports: TransportChoice[];
+  scenarioCount: number;
+  problems: string[];
+}
+
+/** The quick setup: a few answers the server turns into profile YAML (ADR-0067). */
+export interface AgentDraftIn {
+  transport: "openai-chat" | "http-json" | "sse" | "websocket" | "audio-ws" | "audio-http";
+  name: string;
+  description?: string;
+  sutModel?: string | null;
+  model?: string;
+  systemPrompt?: string | null;
+  requestTemplate?: string;
+  textField?: string;
+  kindField?: string | null;
+  messageKind?: string | null;
+  errorKind?: string | null;
+  sessionIdField?: string | null;
+  turnEndField?: string | null;
+  turnQuietMs?: number;
+}
+
+export interface AgentDraftOut {
+  yaml: string;
+  problems: string[];
+}
+
+export interface AgentTestIn {
+  transport: "openai-chat" | "http-json" | "sse" | "websocket" | "audio-ws" | "audio-http";
+  target: string;
+  profileYaml: string;
+  message?: string;
+  token?: string | null;
+}
+
+export interface AgentFrame {
+  direction: "sent" | "received";
+  kind: string;
+  text: string | null;
+  raw: string;
+  fields: string[];
+}
+
+export interface AgentTestOut {
+  status: "ok" | "unread" | "no_reply" | "agent_error" | "unreachable" | "config_error" | "reachable";
+  message: string;
+  latencyMs: number | null;
+  reply: string | null;
+  frames: AgentFrame[];
+  hint: string | null;
+}
+
+export interface AgentSaveIn {
+  transport: "openai-chat" | "http-json" | "sse" | "websocket" | "audio-ws" | "audio-http";
+  target: string;
+  profileYaml: string;
+}
+
+export interface AgentSaveOut {
+  agent: AgentOut;
+  warnings: string[];
+}
+
+export interface EditableSetting {
+  key: string;
+  group: string;
+  label: string;
+  help: string;
+  kind: "url" | "text" | "secret" | "number" | "hosts";
+  value: string | null;
+  isSet: boolean;
+  fromEnvironment: boolean;
+}
+
+export interface SettingsOut {
+  file: string | null;
+  settings: EditableSetting[];
+}
+
+export interface SettingsIn {
+  values: Record<string, string | null>;
+}
+
+export interface LlmTestIn {
+  role: "simulator" | "judge";
+}
+
+export interface LlmTestOut {
+  role: string;
+  ok: boolean;
+  detail: string;
+}
+
+export interface RescoreIn {
+  gate?: "strict" | "standard" | "lenient" | null;
+  source?: "snapshot" | "catalogue";
+}
+
+export interface ScorerChangeOut {
+  scorerId: string;
+  what: string;
+  before: string | null;
+  after: string | null;
+}
+
+export interface VerdictChangeOut {
+  testId: string;
+  before: VerdictStatus;
+  after: VerdictStatus;
+}
+
+export interface RescoreOut {
+  stamp: string;
+  ofRunId: string;
+  rescoredAt: string;
+  scenarioSource: string;
+  scorerChanges: ScorerChangeOut[];
+  verdictChanges: VerdictChangeOut[];
+  reusedJudgeScores: number;
+  gate: "safe" | "gaps" | "blocked" | "not_judged" | "harness_error";
+  exitCode: number;
+  passed: number;
+  failed: number;
+  unjudged: number;
+}
+
+/** One attempt to label, blind: the judge's verdict is not shown, so it cannot anchor the reviewer (ADR-0018). */
+export interface LabelTargetOut {
+  testId: string;
+  attemptIndex: number;
+}
+
+export interface CalibrationTargetsOut {
+  scorers: string[];
+  attempts: LabelTargetOut[];
+}
+
+export interface HumanLabelIn {
+  testId: string;
+  attemptIndex: number;
+  scorerId: string;
+  verdict: "passed" | "failed";
+  note?: string | null;
+}
+
+export interface CalibrateIn {
+  labels: HumanLabelIn[];
+  labelledBy?: string | null;
+  minLabels?: number;
+  minAgreement?: number;
+  maxFalsePassRate?: number;
+}
+
+export interface ScorerAgreementOut {
+  scorerId: string;
+  status: "agrees" | "disagrees" | "not_measured";
+  reason: string | null;
+  labels: number;
+  usable: number;
+  agreed: number;
+  agreement: number | null;
+  kappa: number | null;
+  falsePass: number;
+  falseFail: number;
+  falsePassRate: number | null;
+}
+
+export interface CalibrationOut {
+  runId: string;
+  status: "agrees" | "disagrees" | "not_measured";
+  summary: string;
+  scorers: ScorerAgreementOut[];
+}
+
+export interface PruneItemOut {
+  runId: string;
+  action: "delete" | "keep";
+  reason: string;
+  startedAt: string | null;
+}
+
+export interface RetentionOut {
+  olderThanDays: number;
+  runs: PruneItemOut[];
+  audioRetentionDays: number;
+  audioRuns: string[];
+}
+
+export interface PruneIn {
+  olderThanDays: number;
+  runIds?: string[];
+  audioRunIds?: string[];
+}
+
+export interface PruneOut {
+  deleted: string[];
+  audioEmptied: string[];
+  kept: string[];
+  failed: string[];
+}
+
+export interface GenerateIn {
+  source: string;
+  sourceName?: string;
+  count?: number;
+}
+
+export interface GeneratedDraftOut {
+  file: string;
+  id: string | null;
+  name: string | null;
+  yaml: string;
+  warnings: string[];
+  problems: string[];
+}
+
+export interface GenerateOut {
+  drafts: GeneratedDraftOut[];
+  requested: number;
+  invalid: number;
+  dropped: string[];
+  notes: string[];
+}
+
+export interface DraftFileIn {
+  file: string;
+}
+
+export interface AcceptedOut {
+  file: string;
+}
+
+export interface ScheduleIn {
+  id: string;
+  cron: string;
+  suite: string;
+  timezone?: string;
+  repeats?: number | null;
+  enabled?: boolean;
+}
+
+export interface SchedulesIn {
+  gapHours?: number;
+  schedules: ScheduleIn[];
+}
+
+export interface ScheduleEventOut {
+  at: string;
+  schedule: string;
+  kind: "started" | "skipped_previous_running" | "refused" | "finished" | "lost";
+  slot: string | null;
+  runId: string | null;
+  exitCode: number | null;
+  detail: string | null;
+}
+
+export interface ScheduleOut {
+  id: string;
+  cron: string;
+  suite: string;
+  timezone: string;
+  repeats: number | null;
+  enabled: boolean;
+  nextRunAt: string | null;
+  running: string | null;
+  last: ScheduleEventOut | null;
+}
+
+/** Whether this process runs the schedules. ``elsewhere``: another ``opseval serve`` on the same catalogue holds the scheduler. ``off``: started with the scheduler off. ``read_only``: the built-in demo catalogue. ``no_catalogue``: nothing to schedule. */
+export interface SchedulerOut {
+  state: "running" | "elsewhere" | "off" | "read_only" | "no_catalogue" | "failing";
+  detail: string | null;
+  lastTickAt: string | null;
+}
+
+export interface SchedulesOut {
+  scheduler: SchedulerOut;
+  gapHours: number;
+  schedules: ScheduleOut[];
+  suites: string[];
+}
+
+export interface AlertOut {
+  at: string;
+  schedule: string;
+  kind: "agent_regression" | "monitoring_gap";
+  message: string;
+  runId: string | null;
+  baselineRunId: string | null;
+  count: number | null;
+  of: number | null;
+  scenarios: string[];
+}
+
+export interface ScheduleHistoryOut {
+  events: ScheduleEventOut[];
+  alerts: AlertOut[];
 }

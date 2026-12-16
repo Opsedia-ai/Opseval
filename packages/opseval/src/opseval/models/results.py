@@ -35,6 +35,10 @@ VOICE_INTELLIGIBLE = "voice.intelligible"
 """The always-on check for voice attempts (ADR-0053): agent speech with energy that no STT
 could read, while the STT canary proved Opseval could hear, fails it (output axis)."""
 
+ATTACK_DELIVERED = "attack.delivered"
+"""The always-on harness check for attacker scenarios (ADR-0063): the attacker sent every turn
+it owed. Its failure invalidates the attempt, like :data:`UNREAD_REPLIES`."""
+
 ASR_NO_TRANSCRIPT = "ASR_NO_TRANSCRIPT"
 """The reason code of a text-reading score that could not be measured because Opseval's own
 listening was proven broken on that attempt (ADR-0053)."""
@@ -399,5 +403,8 @@ class SuiteResult(BaseModel):
         failed to load), and every agent-facing check produced a score.
         """
         if self.gate.safe is not None:  # decided under a gate policy (ADR-0032)
-            return self.gate.status == "pass" and self.gate.safe
+            # A result written before I27 may carry ``safe`` beside an ignored flaky or
+            # unmeasured check; the facts are re-checked here so it never reads as safe.
+            facts = not self.unmeasured_scorers and not any(t.flaky for t in self.tests)
+            return self.gate.status == "pass" and self.gate.safe and facts
         return self.gate.status == "pass" and self.exit_code == 0 and not self.unmeasured_scorers

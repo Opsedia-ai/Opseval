@@ -140,3 +140,28 @@ monitoring stop in silence.
 
 - Statistical tests for "a pass rate dropped" beyond a fixed threshold over *N* runs.
 - Sampling production traffic continuously, rather than on a schedule.
+
+## Amendment (2026-12-16): the first step, inside `opseval serve`
+
+Built first, so a team can schedule from the console before workers exist (the owner's rule:
+everything doable from the UI):
+
+- **Schedules live in the catalogue,** in `schedules.yaml` (`models.schedule.ScheduleFile`:
+  `gap_hours`, and per schedule `id`, `cron`, `suite`, `timezone`, `repeats`, `enabled`; no
+  `allow_commit`, refused by `extra="forbid"`). The console's Schedules page edits it
+  (`GET/PUT /schedules`, `PUT` needs `manage`).
+- **The scheduler runs inside `opseval serve`** (`server.schedules.SchedulerThread`, a tick
+  every 30 s), not in a worker. One process per catalogue holds it, through an exclusive
+  `flock` on `.opseval/scheduler.lock` that the operating system releases when the process
+  dies; the others show `elsewhere`. `OPSEVAL_SCHEDULER=false` turns it off. Runs start through
+  the console's own `actions.start_run`, so they are the same runs a person starts.
+- **The rules of this ADR hold:** a missed slot runs once, an overlapping slot is recorded as
+  `skipped_previous_running`, a start that is refused is history and counts toward a gap, and the
+  two alert kinds are never mixed (`scheduling.Scheduler`, `.opseval/schedule-state.json`,
+  history kept to the last 500 events and alerts).
+- **Cron is in-house** (`opseval.cron`): five numeric fields, ranges, lists and steps; names,
+  `@daily` and expressions that never fire are refused when saved.
+
+Not built yet: the Postgres advisory lock and workers of ADR-0047 step 4, per-task schedules in
+server mode, the pass-rate and metric rules, alerts through sinks, the monthly budget, and
+proposed scenarios from failures and traces.

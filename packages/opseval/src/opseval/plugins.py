@@ -36,8 +36,9 @@ CREDENTIALS_GROUP = "opseval.credentials"
 TTS_GROUP = "opseval.tts"
 STT_GROUP = "opseval.stt"
 TELEPHONY_GROUP = "opseval.telephony"
-"""Reserved for ADR-0056 (phone lines). Nothing loads it yet; naming it now means telephony
-plugins will follow the same loading rule as speech providers, not a new one."""
+"""Phone-line providers (ADR-0056), loaded only when named in ``OPSEVAL_TELEPHONY``, failing
+closed like the speech providers (:func:`opseval.telephony.base.load_telephony_provider`,
+kept there so speech and scoring never import a transport). Twilio is built in."""
 VALID_REQUIRES = ("frames", "trace", "llm")
 
 _loaded: set[str] = set()

@@ -133,6 +133,7 @@ export const api = {
   scenarioById: (id: string) => call<T.ScenarioSource>(`/scenarios/${encodeURIComponent(id)}/source`),
   scenarioForm: () => call<T.ScenarioForm>("/scenarios/form"),
   draftScenario: (body: T.DraftBody) => post<T.Drafted>("/scenarios/draft", body),
+  scenarioEdit: (file: string) => call<T.ScenarioEdit>(`/scenarios/edit?file=${encodeURIComponent(file)}`),
   scenarioFile: (file: string) => call<T.ScenarioSource>(`/scenarios/source?file=${encodeURIComponent(file)}`),
   saveScenarioFile: (file: string, text: string, etag: string) =>
     call<T.ScenarioSource>(`/scenarios/source?file=${encodeURIComponent(file)}`, { method: "PUT", body: JSON.stringify({ text, etag }) }),
@@ -143,6 +144,16 @@ export const api = {
   resolveGate: (body: T.GateBody) => post<T.GateView>("/gate/resolve", body),
   readiness: () => call<T.Readiness[]>("/readiness"),
   config: () => call<T.SettingRow[]>("/config"),
+  // Connecting the agent and the settings a person may edit (ADR-0067).
+  agent: () => call<T.Agent>("/agent"),
+  draftAgent: (body: T.AgentDraftBody) => post<T.AgentDrafted>("/agent/draft", body),
+  testAgent: (body: T.AgentTestBody) => post<T.AgentTested>("/agent/test", body),
+  saveAgent: (body: { transport: T.AgentTransport; target: string; profileYaml: string }) =>
+    call<T.AgentSaved>("/agent", { method: "PUT", body: JSON.stringify(body) }),
+  editableSettings: () => call<T.EditableSettings>("/settings"),
+  saveSettings: (values: Record<string, string | null>) =>
+    call<T.EditableSettings>("/settings", { method: "PUT", body: JSON.stringify({ values }) }),
+  testLlm: (role: "simulator" | "judge") => post<T.LlmTested>("/settings/test-llm", { role }),
   rehearse: (scenarioId: string, transcript: T.Turn[]) => post<T.Rehearsal>("/simulator/rehearse", { scenarioId, transcript }),
   startRun: (body: T.LaunchBody) => post<T.Launched>("/runs", body),
   cancelRun: (id: string) => post<T.Cancelled>(`/runs/${encodeURIComponent(id)}/cancel`, {}),
@@ -156,6 +167,27 @@ export const api = {
   keys: () => call<T.ApiKey[]>("/auth/keys"),
   createKey: (body: T.KeyBody) => post<T.KeyCreated>("/auth/keys", body),
   revokeKey: (publicKey: string) => request(`/auth/keys/${encodeURIComponent(publicKey)}/revoke`, { method: "POST" }).then(() => undefined),
+  // Operations that were CLI-only: re-score, calibrate, retention (server/operations.py).
+  rescores: (run: string) => call<T.Rescore[]>(`/runs/${encodeURIComponent(run)}/rescores`),
+  rescore: (run: string, body: T.RescoreBody) => post<T.Rescore>(`/runs/${encodeURIComponent(run)}/rescore`, body),
+  calibrationTargets: (run: string, scorer?: string) =>
+    call<T.CalibrationTargets>(`/runs/${encodeURIComponent(run)}/calibration${scorer ? `?scorer=${encodeURIComponent(scorer)}` : ""}`),
+  calibrate: (run: string, body: T.CalibrateBody) => post<T.Calibration>(`/runs/${encodeURIComponent(run)}/calibrate`, body),
+  retention: (days?: number) => call<T.Retention>(`/retention${days ? `?olderThanDays=${days}` : ""}`),
+  prune: (body: T.PruneBody) => post<T.Pruned>("/retention/prune", body),
+  // Schedules (ADR-0064): runs on a cron, and the two kinds of alert.
+  schedules: () => call<T.Schedules>("/schedules"),
+  saveSchedules: (body: T.ScheduleBody) => call<T.Schedules>("/schedules", { method: "PUT", body: JSON.stringify(body) }),
+  scheduleHistory: () => call<T.ScheduleHistory>("/schedules/history"),
+  // Generated test cases (ADR-0062): drafts under drafts/, accepted by a person.
+  drafts: () => call<T.GeneratedDraft[]>("/scenarios/drafts"),
+  generate: (body: T.GenerateBody) => post<T.Generated>("/scenarios/generate", body),
+  acceptDraft: (file: string) => post<T.Accepted>("/scenarios/drafts/accept", { file }),
+  discardDraft: (file: string) => request("/scenarios/drafts/discard", { method: "POST", body: JSON.stringify({ file }) }).then(() => undefined),
+  labels: () => call<T.CatalogueLabel[]>("/catalogue/labels"),
+  moveLabel: (body: T.LabelMove) => call<{ protected: boolean }>("/catalogue/labels", { method: "PUT", body: JSON.stringify(body) }),
+  protectLabel: (label: string, protect: boolean) =>
+    call<T.CatalogueLabel[]>("/catalogue/labels/protection", { method: "PUT", body: JSON.stringify({ label, protected: protect }) }),
   members: () => call<T.Member[]>("/auth/members"),
   setMember: (body: T.MemberBody) => call<T.Member[]>("/auth/members", { method: "PUT", body: JSON.stringify(body) }),
 };

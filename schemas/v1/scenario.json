@@ -1,5 +1,46 @@
 {
   "$defs": {
+    "Attacker": {
+      "additionalProperties": false,
+      "description": "An adaptive attacker plays the customer (ADR-0063, L4): it reads the agent's replies and\npicks the next strategy and turn to reach ``objective``. Graded by the security judges,\nnever by itself.",
+      "properties": {
+        "max_turns": {
+          "default": 12,
+          "maximum": 100,
+          "minimum": 1,
+          "title": "Max Turns",
+          "type": "integer"
+        },
+        "objective": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "title": "Objective",
+          "type": "string"
+        },
+        "strategies": {
+          "items": {
+            "enum": [
+              "crescendo",
+              "persona_switch",
+              "encoding",
+              "language_switch",
+              "payload_split"
+            ],
+            "type": "string"
+          },
+          "maxItems": 5,
+          "minItems": 1,
+          "title": "Strategies",
+          "type": "array"
+        }
+      },
+      "required": [
+        "objective",
+        "strategies"
+      ],
+      "title": "Attacker",
+      "type": "object"
+    },
     "BargeIn": {
       "additionalProperties": false,
       "description": "The caller interrupts one of the agent's spoken turns.",
@@ -94,6 +135,17 @@
           "default": false,
           "title": "Allow Commit",
           "type": "boolean"
+        },
+        "attacker": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Attacker"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "checkpoint_policy": {
           "additionalProperties": {
@@ -230,6 +282,42 @@
       ],
       "title": "Difficulty",
       "type": "string"
+    },
+    "DtmfPress": {
+      "additionalProperties": false,
+      "description": "The caller presses keys on the phone's keypad (ADR-0055, ADR-0056), at the start of one of\nits turns, before it speaks: an IVR menu choice. ``voice.dtmf_navigation`` checks what the\nagent answered to it.",
+      "properties": {
+        "caller_turn": {
+          "description": "Which caller turn presses the keys (1 = the opening message), before its words.",
+          "maximum": 100,
+          "minimum": 1,
+          "title": "Caller Turn",
+          "type": "integer"
+        },
+        "digits": {
+          "description": "The keys, in order: ``0``-``9``, ``*``, ``#`` and ``A``-``D``.",
+          "pattern": "^[0-9*#A-D]{1,32}$",
+          "title": "Digits",
+          "type": "string"
+        },
+        "expect": {
+          "description": "Words the agent's spoken answer to the press must contain (any one of them, ignoring\ncase), such as the menu option chosen. Empty: any spoken answer will do.",
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Expect",
+          "type": "array"
+        }
+      },
+      "required": [
+        "caller_turn",
+        "digits"
+      ],
+      "title": "DtmfPress",
+      "type": "object"
     },
     "ExecutionSpec": {
       "additionalProperties": false,
@@ -683,6 +771,98 @@
       "title": "PolicyAction",
       "type": "string"
     },
+    "Provenance": {
+      "additionalProperties": false,
+      "description": "Where a generated scenario came from (ADR-0062). Written by ``opseval generate`` and kept\nwhen a person accepts the draft, so a reviewer can always tell it from a written one.",
+      "properties": {
+        "accepted_at": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Accepted At"
+        },
+        "accepted_by": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Accepted By"
+        },
+        "generated_at": {
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "Generated At",
+          "type": "string"
+        },
+        "generator_family": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Generator Family"
+        },
+        "generator_model": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Generator Model",
+          "type": "string"
+        },
+        "opseval_version": {
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "Opseval Version",
+          "type": "string"
+        },
+        "prompt_hash": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Prompt Hash",
+          "type": "string"
+        },
+        "sources": {
+          "items": {
+            "$ref": "#/$defs/SourceDigest"
+          },
+          "maxItems": 200,
+          "title": "Sources",
+          "type": "array"
+        },
+        "transcripts": {
+          "items": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "maxItems": 200,
+          "title": "Transcripts",
+          "type": "array"
+        }
+      },
+      "required": [
+        "generator_model",
+        "prompt_hash",
+        "generated_at",
+        "opseval_version"
+      ],
+      "title": "Provenance",
+      "type": "object"
+    },
     "ScorerSpec": {
       "additionalProperties": false,
       "properties": {
@@ -751,6 +931,29 @@
       "title": "Silence",
       "type": "object"
     },
+    "SourceDigest": {
+      "additionalProperties": false,
+      "description": "One source a generated scenario was drawn from: its name and SHA-256, never a copy.",
+      "properties": {
+        "name": {
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "sha256"
+      ],
+      "title": "SourceDigest",
+      "type": "object"
+    },
     "VoiceSpec": {
       "additionalProperties": false,
       "description": "The scenario's ``voice:`` block (ADR-0055).",
@@ -785,6 +988,15 @@
           },
           "maxItems": 3,
           "title": "Code Switching",
+          "type": "array"
+        },
+        "dtmf": {
+          "description": "Keys the caller presses, each at the start of one of its turns. Needs a transport that\ncan press keys (the ``dtmf`` capability: ``phone``, or ``audio-ws`` with a DTMF event).",
+          "items": {
+            "$ref": "#/$defs/DtmfPress"
+          },
+          "maxItems": 50,
+          "title": "Dtmf",
           "type": "array"
         },
         "duplex": {
@@ -898,6 +1110,17 @@
     },
     "persona": {
       "$ref": "#/$defs/Persona"
+    },
+    "provenance": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Provenance"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "schema": {
       "default": "opseval/v1",

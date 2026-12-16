@@ -15,6 +15,7 @@ from typing import Literal
 from opseval.models.gate import PRESETS, ByCriticality, ResolvedGatePolicy, resolve
 from opseval.models.record import RunRecord, TerminalState
 from opseval.models.results import (
+    ATTACK_DELIVERED,
     UNREAD_REPLIES,
     AttemptVerdict,
     Axis,
@@ -80,9 +81,10 @@ def _failed_without_reading(
     When that is the only harness failure, an agent failure proven some other way still
     stands (ADR-0042): a tool check that failed on the agent's own traces, or the agent not
     answering in time. Calling those "not judged" would hide a real agent failure behind a
-    configuration mistake. A persona breaking character still invalidates outright.
+    configuration mistake. The same holds for an attack turn the attacker never delivered
+    (``attack.delivered``, ADR-0063). A persona breaking character still invalidates outright.
     """
-    if any(s.scorer_id != UNREAD_REPLIES for s in harness):
+    if any(s.scorer_id not in (UNREAD_REPLIES, ATTACK_DELIVERED) for s in harness):
         return False
     failed = [s for s in measured if s.status is ScoreStatus.FAILED]
     if failed and record.terminal_state is TerminalState.TIMEOUT:
@@ -315,14 +317,23 @@ def release_gate(
     )
     # "Safe to release" is never said beside a failed, skipped or unloaded scenario, under
     # any policy: what a policy ignores can let the gate pass, never make the run clean.
-    safe = not d.blocking and not d.warnings and everything_passed
+    # Nor beside an unmeasured check or a flaky verdict (I27): a policy may let those pass
+    # the gate, but "safe" is a statement of fact, decided from the verdicts themselves.
+    facts_clean = not any(t.flaky or t.unmeasured_scorers for t in tests)
+    safe = not d.blocking and not d.warnings and everything_passed and facts_clean
     passed = sum(1 for t in tests if t.status is VerdictStatus.PASSED)
     if d.blocking:
         verdict = "Release is BLOCKED by: " + "; ".join(d.blocking) + "."
     elif safe:
         verdict = "Safe to release."
     elif everything_passed:  # every scenario passed, but something warns (e.g. flaky)
-        verdict = "No blocking issues, but: " + "; ".join(d.warnings) + "."
+        caveats = d.warnings or [
+            f"{t.test_id}: {kind}"
+            for t in tests
+            for kind, present in (("flaky", t.flaky), ("not measured", t.unmeasured_scorers))
+            if present
+        ]
+        verdict = "No blocking issues, but: " + "; ".join(caveats) + "."
     else:
         gaps = d.warnings or [
             f"{t.test_id}: {t.status.value}" for t in tests if t.status is not VerdictStatus.PASSED

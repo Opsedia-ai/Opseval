@@ -211,6 +211,33 @@ def test_compare_separates_regressions_from_outages(client: TestClient) -> None:
         client.get("/api/v1/compare", params={"baseline": "r1", "candidate": "x"}).status_code
         == 404
     )
+    assert reg["verdict"] == "regressed" and out["verdict"] == "gaps"
+    same = client.get("/api/v1/compare", params={"baseline": "r1", "candidate": "r1"}).json()
+    assert same["verdict"] == "no_regression"
+
+
+def test_compare_never_calls_hidden_or_missing_scenarios_no_regression(tmp_path: Path) -> None:
+    """I18: added and removed scenarios are named, a new failure is a regression, and a run
+    that judged nothing is not comparable; the browser decides none of it."""
+    app, _ = app_for(tmp_path)
+    store = FileStore(tmp_path / "r")
+    passed, failed = VerdictStatus.PASSED, VerdictStatus.FAILED
+    skipped = VerdictStatus.SKIPPED_PRECONDITION
+    store.save_result(_result("base", 1, {"a": passed, "b": passed}))
+    store.save_result(_result("dropped", 2, {"a": passed}))
+    store.save_result(_result("newfail", 3, {"a": passed, "b": passed, "c": failed}, 1))
+    store.save_result(_result("nothing", 4, {"a": skipped, "b": skipped}, 2))
+    client = connect(app)
+
+    def cmp(candidate: str) -> dict[str, Any]:
+        r = client.get("/api/v1/compare", params={"baseline": "base", "candidate": candidate})
+        return dict(r.json())
+
+    dropped = cmp("dropped")
+    assert dropped["verdict"] == "gaps" and [x["testId"] for x in dropped["removed"]] == ["b"]
+    newfail = cmp("newfail")
+    assert newfail["verdict"] == "regressed" and [x["testId"] for x in newfail["added"]] == ["c"]
+    assert cmp("nothing")["verdict"] == "not_comparable"
 
 
 def test_unjudged_run_is_a_gap_in_the_trend_not_zero(client: TestClient) -> None:
@@ -336,7 +363,7 @@ def test_readiness_says_what_is_limited(client: TestClient) -> None:
     items = {i["id"]: i for i in client.get("/api/v1/readiness").json()}
     assert items["catalogue"]["ready"] is True
     assert items["judge"]["ready"] is False and "OPSEVAL_JUDGE" in items["judge"]["detail"]
-    assert set(items) == {"catalogue", "simulator", "judge", "allowlist", "tracing"}
+    assert set(items) == {"agent", "catalogue", "simulator", "judge", "allowlist", "tracing"}
 
 
 def test_an_llm_host_that_is_not_allowlisted_is_not_ready(tmp_path: Path) -> None:
@@ -487,6 +514,22 @@ def test_save_suite_is_validated_and_written(tmp_path: Path) -> None:
         ).status_code
         == 422
     )
+
+
+def test_a_suite_selects_scenarios_in_subfolders_by_their_exact_file(tmp_path: Path) -> None:
+    """I20: the console offers each scenario's catalogue-relative file, and the server
+    resolves it, subfolders included."""
+    app, _ = app_for(tmp_path, copy=True)
+    c = connect(app)
+    files = {s["id"]: s["file"] for s in c.get("/api/v1/scenarios").json()["scenarios"]}
+    nested = files["rf-101"]
+    assert nested == "scenarios/llm/rf-101-gulf-persona.yaml"
+    ok = c.put(
+        "/api/v1/suites",
+        json={"file": "nested", "displayName": "n", "include": [nested, files["rf-001"]]},
+    )
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["scenarioCount"] == 2
 
 
 def test_save_suite_never_replaces_unasked_or_leaves_a_broken_file(tmp_path: Path) -> None:
@@ -1585,3 +1628,30 @@ def test_flips_are_counted_within_a_suite_only(tmp_path: Path) -> None:
     row = c.get("/api/v1/trend/scenarios").json()["scenarios"][0]
     assert [x["status"] for x in row["cells"]] == ["passed", "failed", "passed", "failed", "failed"]
     assert row["flips"] == 1, "only smoke changed: passed, passed, then failed"
+
+
+async def test_a_run_started_here_is_in_progress_before_its_first_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The console opens the run's page at once; before the runner has written anything, the
+    run must read as in progress (the page keeps waiting), never as an unknown run."""
+    from opseval.server import actions
+
+    class _NotYet:
+        def __init__(self, **_: object) -> None:
+            pass
+
+        def start(self) -> None:  # the run thread has not got going yet
+            pass
+
+    monkeypatch.setattr(actions.threading, "Thread", _NotYet)
+    app, _ = app_for(tmp_path)
+    async with _async_client(app) as http:
+        started = await http.post(
+            "/api/v1/runs", json={"suite": "smoke", "target": "ws://127.0.0.1:1"}
+        )
+        run_id = started.json()["runId"]
+        early = await http.get(f"/api/v1/runs/{run_id}")
+        assert early.status_code == 409 and early.json()["code"] == "RUN_IN_PROGRESS"
+        other = await http.get("/api/v1/runs/20260101T000000Z-000000")
+        assert other.status_code == 404 and other.json()["code"] == "UNKNOWN_RUN"

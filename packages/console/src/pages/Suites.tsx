@@ -4,7 +4,7 @@ import { useApi } from "../lib/useApi";
 import GateEditor from "../components/GateEditor";
 import StopEditor, { NEVER, stopFields } from "../components/StopEditor";
 import type { GateBody, StopBody, StopView } from "../lib/types";
-import { Callout, Card, CoralButton, Data, Explainer, Mono, Page, PageHeader, Pill } from "../components/ui";
+import { Button, Callout, Card, CoralButton, Data, Explainer, Mono, Page, PageHeader, Pill } from "../components/ui";
 import { useCan } from "../lib/session";
 
 const field = "mt-1 w-full rounded-xl border border-line bg-white px-3 py-2 text-ink";
@@ -72,8 +72,12 @@ export default function Suites() {
     } catch (e) { setMsg({ ok: false, text: (e as ApiError).message }); }
   };
   const toggle = (p: string) => setPicked((x) => (x.includes(p) ? x.filter((y) => y !== p) : [...x, p]));
-  // every scenario file pattern the catalogue offers: one per scenario id (matched by id prefix in its file name)
-  const patterns = ids.map((s) => `scenarios/${s.id}*.yaml`);
+  // I20: a scenario is selected by its exact catalogue-relative file, wherever it sits
+  // (subfolders included), never by an id prefix that would also match rf-10 for rf-1.
+  // A dataset or matrix expands one file into many ids: the file is listed once.
+  const files = [...new Map(ids.map((s) => [s.file, s])).values()];
+  const fileSet = new Set(files.map((s) => s.file));
+  const otherPatterns = picked.filter((p) => !fileSet.has(p));
 
   return (
     <>
@@ -99,10 +103,17 @@ export default function Suites() {
               <Card title="Settings"><label className={lab}>Repeats per scenario</label><input type="number" min={1} max={20} className={`${field} max-w-40`} value={repeats} placeholder="as authored" onChange={(e) => setRepeats(e.target.value === "" ? "" : +e.target.value)} /></Card>
               <GateEditor value={gate} onChange={editGate} preview={gatePreview} readOnly={readOnly} />
               <StopEditor value={stop} onChange={editStop} base={NEVER} baseLabel="not set" readOnly={readOnly} />
-              <Card title="Which scenarios" aside={<Pill tone="pass">{picked.length} pattern(s)</Pill>}>
-                <ul className="divide-y divide-line">{ids.map((s, i) => (
-                  <li key={s.id}><label className="flex items-center justify-between gap-3 py-2 text-ink">
-                    <span className="flex items-center gap-3"><input type="checkbox" className="h-4 w-4 accent-coral" checked={picked.includes(patterns[i])} onChange={() => toggle(patterns[i])} />{s.title}</span><Mono>{s.id}</Mono></label></li>))}</ul>
+              <Card title="Which scenarios" aside={<Pill tone="pass">{picked.length} selected</Pill>}>
+                {otherPatterns.length > 0 && (
+                  <div className="mb-3" data-testid="suite-patterns">
+                    <p className="mb-1 text-sm text-muted-ink">Patterns in the suite file (kept as written; the server resolves them when you save):</p>
+                    <ul className="space-y-1">{otherPatterns.map((p) => (
+                      <li key={p} className="flex items-center justify-between gap-3"><Mono>{p}</Mono><Button variant="ghost" onClick={() => toggle(p)} disabled={readOnly}>Remove</Button></li>))}</ul>
+                  </div>
+                )}
+                <ul className="divide-y divide-line">{files.map((s) => (
+                  <li key={s.file}><label className="flex items-center justify-between gap-3 py-2 text-ink">
+                    <span className="flex items-center gap-3"><input type="checkbox" aria-label={`Include ${s.file}`} className="h-4 w-4 accent-coral" checked={picked.includes(s.file)} onChange={() => toggle(s.file)} />{s.title}</span><Mono>{s.file}</Mono></label></li>))}</ul>
               </Card>
             </div>
             <div className="space-y-5">

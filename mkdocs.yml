@@ -22,6 +22,7 @@ nav:
   - Guide:
       - Quickstart: guide/quickstart.md
       - Concepts: guide/concepts.md
+      - Connect your agent from the console: guide/connect.md
       - SUT profile guide: guide/profile.md
       - Cookbook: guide/cookbook.md
       - Your own criteria: guide/rubrics.md
@@ -30,6 +31,7 @@ nav:
       - Accounts and access (preview): guide/accounts.md
       - Dashboards and prices: guide/dashboards.md
       - Voice agents (preview): guide/voice.md
+      - Phone calls (preview): guide/telephony.md
       - Languages and dialects: guide/languages.md
   - Reference:
       - Scorers: reference/scorers.md

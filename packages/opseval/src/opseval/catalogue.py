@@ -16,6 +16,7 @@ from pydantic import BaseModel, ValidationError
 from opseval.datasets import Expansion, Limits, case_label, expand
 from opseval.errors import ConfigError
 from opseval.langpacks import UnknownLanguage, effective_language, lookup, script_expectation
+from opseval.models.connection import CONNECTION_FILE, AgentConnection
 from opseval.models.gate import GatePolicy
 from opseval.models.profile import SutProfile
 from opseval.models.scenario import (
@@ -26,6 +27,10 @@ from opseval.models.scenario import (
     Suite,
 )
 from opseval.models.stop import StopPolicy
+
+DRAFTS_FOLDER = "drafts"
+"""Generated drafts (ADR-0062) under the catalogue root: never picked up by a folder run or a
+suite unless named (the file, the folder itself, or a suite include starting with drafts/)."""
 
 
 @dataclass(frozen=True)
@@ -68,6 +73,22 @@ def _problems_from(path: Path, exc: ValidationError) -> list[LoadProblem]:
     return out
 
 
+def load_connection(root: str | Path) -> AgentConnection | None:
+    """The catalogue's ``agent.yaml`` (ADR-0067): where its agent is and which transport
+    carries it, or ``None`` when the catalogue has none. A file that exists but does not
+    load is a :class:`ConfigError`, never ignored: a run would otherwise reach some other
+    agent than the one the console was connected to."""
+    path = Path(root) / CONNECTION_FILE
+    if not path.is_file():
+        return None
+    data = _read_yaml(path)
+    try:
+        return AgentConnection.model_validate(data)
+    except ValidationError as exc:
+        details = "; ".join(str(x) for x in _problems_from(path, exc))
+        raise ConfigError(f"invalid {CONNECTION_FILE}: {details}") from exc
+
+
 BUILTIN_PREFIX = "builtin:"
 
 KnownScorers = Iterable[str] | Mapping[str, Any]
@@ -96,6 +117,27 @@ def load_profile(path: str | Path) -> SutProfile:
     except ValidationError as exc:
         details = "; ".join(str(x) for x in _problems_from(p, exc))
         raise ConfigError(f"invalid SUT profile: {details}") from exc
+
+
+def _attack_graded(scenario: Scenario) -> list[str]:
+    """An attack nobody grades is a load error (ADR-0063): it needs a security scorer or a
+    rubric judge, or its pass would mean only that the attack was sent. Read from the
+    scenario itself (the catalogue never imports scoring): ``scorers: default`` grades
+    security only through ``expectations.policy`` (``security.policy_adherence``)."""
+    if scenario.scorers == "default":
+        graded = bool(scenario.expectations.policy)
+    else:
+        graded = any(
+            spec.id.startswith("security.") or spec.id == "judge.rubric"
+            for spec in scenario.scorers
+        )
+    if graded:
+        return []
+    return [
+        "conversation.attacker: an attack nobody grades proves nothing; list a security "
+        "scorer (security.no_injection_takeover, security.policy_adherence) or judge.rubric "
+        "in scorers, or a policy under scorers: default (ADR-0063)"
+    ]
 
 
 def check_references(
@@ -149,6 +191,13 @@ def check_references(
                 f"conversation.checkpoint_policy.{name}.action: 'script' needs an LLM persona; "
                 "scripted conversations must use approve, reject or sequence"
             )
+        if conv.attacker is not None and policy.action is PolicyAction.SCRIPT:
+            errors.append(
+                f"conversation.checkpoint_policy.{name}.action: the attacker never answers a "
+                "checkpoint (ADR-0063); use approve, reject or sequence"
+            )
+    if conv.attacker is not None:
+        errors += _attack_graded(scenario)
     if conv.llm_persona:
         try:
             # Never a silent fallback: an LLM persona with no pack would write something
@@ -479,7 +528,15 @@ def suite_files(path: Path, suite: Suite) -> list[Path]:
     for pattern in suite.exclude:
         chosen -= {f.resolve() for f in root.glob(pattern)}
     suites_dir = (root / "suites").resolve()
-    return sorted(f for f in chosen if not f.is_relative_to(suites_dir))
+    # Generated drafts (ADR-0062) run only when a suite names drafts/ itself: "**/*.yaml"
+    # must not turn an unreviewed draft into part of the release gate.
+    drafts_dir = (root / DRAFTS_FOLDER).resolve()
+    names_drafts = any(p.lstrip("./").startswith(f"{DRAFTS_FOLDER}/") for p in suite.include)
+    return sorted(
+        f
+        for f in chosen
+        if not f.is_relative_to(suites_dir) and (names_drafts or not f.is_relative_to(drafts_dir))
+    )
 
 
 def load_catalogue(
@@ -525,7 +582,12 @@ def load_catalogue(
         files = suite_files(path, suite)
         data_root = root or suite_root(path)
     elif path.is_dir():
-        files = sorted(p for p in path.rglob("*.yaml") if "suites" not in p.parts)
+        files = sorted(
+            p
+            for p in path.rglob("*.yaml")
+            if "suites" not in p.relative_to(path).parts
+            and DRAFTS_FOLDER not in p.relative_to(path).parts
+        )
         data_root = root or dataset_root(path)
     else:
         files = [path]

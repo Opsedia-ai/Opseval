@@ -4,6 +4,12 @@ import Shell from "./components/Shell";
 import { ErrorBox, Loading } from "./components/ui";
 import { SessionProvider, useSession } from "./lib/session";
 import Keys from "./pages/Keys";
+import Calibrate from "./pages/Calibrate";
+import Labels from "./pages/Labels";
+import Members from "./pages/Members";
+import Retention from "./pages/Retention";
+import Schedules from "./pages/Schedules";
+import Propose from "./pages/Propose";
 import Login from "./pages/Login";
 import BulkImport from "./pages/BulkImport";
 import Checks from "./pages/Checks";
@@ -21,6 +27,8 @@ import Scenarios from "./pages/Scenarios";
 import ScenarioEditor from "./pages/ScenarioEditor";
 import ScenarioForm from "./pages/ScenarioForm";
 import Settings from "./pages/Settings";
+import Connect from "./pages/Connect";
+import Models from "./pages/Models";
 import Simulator from "./pages/Simulator";
 import Suites from "./pages/Suites";
 import TokensDashboard from "./pages/TokensDashboard";
@@ -66,13 +74,22 @@ function AppRoutes() {
         <Route path="simulator" element={<Simulator />} />
         <Route path="scenarios" element={<Scenarios />} />
         <Route path="scenarios/new" element={<ScenarioForm />} />
+        <Route path="scenarios/form" element={<ScenarioForm />} />
         <Route path="scenarios/new/yaml" element={<ScenarioEditor />} />
         <Route path="scenarios/edit" element={<ScenarioEditor />} />
+        <Route path="scenarios/propose" element={<Propose />} />
         <Route path="import" element={<BulkImport />} />
         <Route path="suites" element={<Suites />} />
         <Route path="checks" element={<Checks />} />
         <Route path="settings" element={<Settings />} />
+        <Route path="connect" element={<Connect />} />
+        <Route path="models" element={<Models />} />
         <Route path="keys" element={<Keys />} />
+        <Route path="members" element={<Members />} />
+        <Route path="labels" element={<Labels />} />
+        <Route path="retention" element={<Retention />} />
+        <Route path="schedules" element={<Schedules />} />
+        <Route path="runs/:id/calibrate" element={<Calibrate />} />
       </Route>
     </Routes>
   );

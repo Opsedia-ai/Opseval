@@ -73,6 +73,9 @@ class ServerContext:
     profile: SutProfile | None = None
     profile_path: str | Path | None = None
     target: str | None = None
+    transport: str = "websocket"
+    """The transport runs started from the console use: ``agent.yaml``'s, ``serve
+    --transport``, or WebSocket (ADR-0067)."""
     read_only: bool = False
     """The catalogue may not be edited: the built-in demo lives inside the installed
     package, and writing there would corrupt it (or fail on a read-only install)."""
@@ -83,6 +86,9 @@ class ServerContext:
     """Runs that failed while the store could not record it (a storage outage): kept here,
     shown as harness errors, and written to the store as soon as it answers again."""
     failures_lock: threading.Lock = field(default_factory=threading.Lock)
+    launched: set[str] = field(default_factory=set)
+    """Runs this process started whose first file may not be written yet: the console opens
+    a run's page the moment it starts, and must see it as in progress, never as unknown."""
 
     def unrecorded(self) -> dict[str, dict[str, Any]]:
         """The failures the store has not taken yet, after trying once more to write them."""
@@ -268,6 +274,7 @@ def start_run(ctx: ServerContext, body: s.LaunchIn) -> s.LaunchOut:
     run_id = new_run_id()
     options = RunOptions(
         target=target,
+        transport=ctx.transport,
         profile=ctx.profile_path,
         repeats=body.repeats,
         allow_commit=body.allow_commit and ctx.allow_commit,
@@ -286,6 +293,8 @@ def start_run(ctx: ServerContext, body: s.LaunchIn) -> s.LaunchOut:
             log.exception("run %s could not be carried out", run_id)
             record_failure(ctx, run_id, exc)
 
+    with ctx.failures_lock:
+        ctx.launched.add(run_id)
     threading.Thread(target=work, name=f"opseval-run-{run_id}", daemon=True).start()
     return s.LaunchOut(
         accepted=True, run_id=run_id, message=f"run {run_id} started against {target}"
@@ -650,6 +659,21 @@ def scenario_source_by_id(ctx: ServerContext, sid: str) -> s.ScenarioSourceOut:
     return _source(root, path, path.read_bytes(), index.id_of(path) or sid)
 
 
+def scenario_edit(ctx: ServerContext, rel: str) -> s.ScenarioEditOut:
+    """An existing scenario for the form (phase 3): its file, and the form's reading of it
+    when saving that reading unchanged keeps the scenario the same. The save itself is the
+    YAML editor's (``PUT /scenarios/source``), with its etag, so a newer file is never
+    overwritten."""
+    source = scenario_source(ctx, rel)
+    _root, profile = ctx.need_catalogue()
+    parts = Path(source.file).parts
+    family = parts[-2] if len(parts) >= 3 and parts[0] == "scenarios" else "uncategorised"
+    draft, kept, unsupported = forms.editable(
+        source.text, profile, family=family, file_name=parts[-1] if parts else source.file
+    )
+    return s.ScenarioEditOut(source=source, draft=draft, kept=kept, unsupported=unsupported)
+
+
 def _suites_selecting(root: Path, sid: str) -> list[str]:
     """Suites that pick this authored id by filter, or one of its expansions
     (``id=<sid>@<hash>``, ADR-0060), which a rename would leave selecting nothing."""
@@ -769,7 +793,12 @@ def draft(ctx: ServerContext, body: s.ScenarioDraftIn) -> s.DraftOut:
     all-or-nothing, never-overwrite path as every other new scenario.
     """
     _root, profile = ctx.need_catalogue()
-    text, changed = forms.render(body, profile)
+    base = None
+    if body.editing:  # an edit keeps every field the form does not manage
+        base = forms.read_file(scenario_source(ctx, body.editing).text)
+        if base is None:
+            raise ApiError(422, "NOT_FORM_EDITABLE", f"{body.editing} is not a scenario mapping")
+    text, changed = forms.render(body, profile, base)
     name = forms.file_name(body)
     where = f"{body.family}/{name}"
     if len(text) > s.SCENARIO_TEXT_MAX:
@@ -779,7 +808,11 @@ def draft(ctx: ServerContext, body: s.ScenarioDraftIn) -> s.DraftOut:
         )
         check = s.ScenarioCheckOut(ok=False, id=None, title=None, problems=[too_big], warnings=[])
     else:
-        body_in = s.ScenarioTextIn(text=text, family=body.family, file_name=name)
+        body_in = (
+            s.ScenarioTextIn(text=text, file=body.editing)
+            if body.editing
+            else s.ScenarioTextIn(text=text, family=body.family, file_name=name)
+        )
         check, _ = _check_scenario(ctx, body_in)
     if changed:
         unfaithful = [

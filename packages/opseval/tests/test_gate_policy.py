@@ -177,7 +177,9 @@ class TestDecide:
         blocked = release_gate(tests, policy=gate_with(unmeasured="block"))
         assert blocked.status == "block" and not blocked.agent_blocked
         ignored = release_gate(tests, policy=gate_with(unmeasured="ignore"))
-        assert ignored.status == "pass" and ignored.safe
+        # I27: ignoring an unmeasured check lets the gate pass, never makes the run "safe".
+        assert ignored.status == "pass" and not ignored.safe
+        assert "Safe to release" not in ignored.summary
         assert ignored.ignored == ["a: not measured: security.x"]
         assert "Ignored by the gate policy: a: not measured" in ignored.summary
 
@@ -203,6 +205,13 @@ class TestDecide:
         gate = release_gate([tv("a", P, CRIT, flaky=True)])
         assert gate.status == "pass" and not gate.safe
         assert "No blocking issues" in gate.summary
+
+    def test_no_policy_makes_a_flaky_or_unmeasured_run_safe(self) -> None:
+        """I27: ``safe`` is decided from the facts, whatever the policy ignores."""
+        for name, policy in [*PRESETS.items(), ("ignore", gate_with(flaky="ignore"))]:
+            gate = release_gate([tv("a", P, CRIT, flaky=True)], policy=policy)
+            assert not gate.safe and "Safe to release" not in gate.summary, name
+            assert "a: flaky" in gate.summary, name
 
     def test_undeclared_criticality_can_be_read_as_normal(self) -> None:
         assert release_gate([tv("a", P), tv("b", F)]).status == "block"

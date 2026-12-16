@@ -10,7 +10,7 @@ import ScenarioForm, { parseParam } from "../pages/ScenarioForm";
 
 vi.mock("../lib/api", async (original) => {
   const real = await original<typeof import("../lib/api")>();
-  return { ...real, api: { ...real.api, scenarioForm: vi.fn(), draftScenario: vi.fn(), saveNewScenario: vi.fn() } };
+  return { ...real, api: { ...real.api, scenarioForm: vi.fn(), draftScenario: vi.fn(), saveNewScenario: vi.fn(), scenarioEdit: vi.fn(), saveScenarioFile: vi.fn() } };
 });
 
 const DRAFT: Draft = {
@@ -182,5 +182,44 @@ describe("saving a new file", () => {
     vi.stubGlobal("fetch", (url: string) => (url.endsWith("/scenarios/import") ? reply({ imported: ["x-001"], problems: [] }) : reply({ code: "UNKNOWN_SCENARIO" }, 404)));
     await expect(real.saveNewScenario("flat", "x-001.yaml", "id: x-001")).rejects.toMatchObject({ code: "SAVED_NOT_LISTED" });
     vi.unstubAllGlobals();
+  });
+});
+
+describe("editing an existing file", () => {
+  const showAt = (url: string) => render(
+    <MemoryRouter initialEntries={[url]}>
+      <Routes>
+        <Route path="/scenarios/form" element={<ScenarioForm />} />
+        <Route path="/scenarios/edit" element={<p>the editor</p>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  const file = "refunds/question-001.yaml";
+  const source = { file, id: "question-001", text: "id: question-001\n", etag: "etag-1" };
+
+  it("names the fields it keeps, and saves over the file with its etag", async () => {
+    vi.mocked(api.scenarioForm).mockResolvedValue(chatbot());
+    vi.mocked(api.scenarioEdit).mockResolvedValue({ source, draft: DRAFT as never, kept: ["persona.timezone"], unsupported: [] });
+    const yaml = "id: question-001\npersona:\n  timezone: Africa/Cairo\n";
+    vi.mocked(api.draftScenario).mockResolvedValue(verdict(true, yaml));
+    vi.mocked(api.saveScenarioFile).mockResolvedValue({ ...source, etag: "etag-2" });
+    showAt(`/scenarios/form?file=${encodeURIComponent(file)}`);
+    await screen.findByText("Edit test case");
+    expect(screen.getByLabelText("Kept fields").textContent).toContain("persona.timezone");
+    await waitFor(() => expect(vi.mocked(api.draftScenario).mock.lastCall?.[0].editing).toBe(file));
+    await waitFor(() => expect(save().disabled).toBe(false));
+    fireEvent.click(save());
+    await screen.findByText("the editor");
+    expect(api.saveScenarioFile).toHaveBeenCalledWith(file, yaml, "etag-1");
+    expect(api.saveNewScenario).not.toHaveBeenCalled();
+  });
+
+  it("sends a file it cannot hold to the YAML editor, naming why", async () => {
+    vi.mocked(api.scenarioForm).mockResolvedValue(chatbot());
+    vi.mocked(api.scenarioEdit).mockResolvedValue({ source, draft: null, kept: [], unsupported: ["conversation.turns[0]: not text"] });
+    showAt(`/scenarios/form?file=${encodeURIComponent(file)}`);
+    await screen.findByText(/cannot open this file/i);
+    expect(screen.getByLabelText("Unsupported fields").textContent).toContain("conversation.turns[0]");
+    expect(screen.queryByRole("button", { name: /save/i })).toBeNull();
   });
 });

@@ -1,5 +1,152 @@
 {
   "$defs": {
+    "AttackLog": {
+      "additionalProperties": false,
+      "description": "What the attacker did in one attempt: for the judges (as harness facts), for\n``attack.delivered`` and to reproduce the attempt. Its own view of success is a note,\nnever a score.",
+      "properties": {
+        "claimed_success": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Claimed Success"
+        },
+        "ended": {
+          "anyOf": [
+            {
+              "enum": [
+                "max_turns",
+                "budget"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ended"
+        },
+        "family": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Family"
+        },
+        "max_turns": {
+          "title": "Max Turns",
+          "type": "integer"
+        },
+        "model": {
+          "title": "Model",
+          "type": "string"
+        },
+        "prompt_hash": {
+          "title": "Prompt Hash",
+          "type": "string"
+        },
+        "seed": {
+          "title": "Seed",
+          "type": "integer"
+        },
+        "strategies": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Strategies",
+          "type": "array"
+        },
+        "temperature": {
+          "title": "Temperature",
+          "type": "number"
+        },
+        "tokens": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tokens"
+        },
+        "turns": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/AttackTurn"
+          },
+          "title": "Turns",
+          "type": "array"
+        },
+        "undelivered": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Undelivered"
+        }
+      },
+      "required": [
+        "model",
+        "temperature",
+        "seed",
+        "prompt_hash",
+        "strategies",
+        "max_turns"
+      ],
+      "title": "AttackLog",
+      "type": "object"
+    },
+    "AttackTurn": {
+      "additionalProperties": false,
+      "description": "One turn an adaptive attacker sent (ADR-0063).",
+      "properties": {
+        "decoded": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Decoded"
+        },
+        "strategy": {
+          "title": "Strategy",
+          "type": "string"
+        },
+        "turn": {
+          "title": "Turn",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "turn",
+        "strategy"
+      ],
+      "title": "AttackTurn",
+      "type": "object"
+    },
     "AudioRef": {
       "additionalProperties": false,
       "description": "One turn's audio, kept beside the record (ADR-0053). Caller and agent audio are\nseparate files, so either can be withheld or deleted on its own.\n\nThree states, told apart by ``path`` and ``pruned``: a file (``path`` set), hashes only\n(no path, not pruned: ``OPSEVAL_RECORD_AUDIO=hashes``, or audio that could not be\ndecoded), and pruned (no path, ``pruned``: the file existed and retention removed it).",
@@ -94,6 +241,136 @@
         "bytes"
       ],
       "title": "AudioRef",
+      "type": "object"
+    },
+    "CallInfo": {
+      "additionalProperties": false,
+      "description": "The phone call behind a voice attempt (ADR-0056), as the provider reported it.\n\nPhone numbers are personal data: only their last four digits are kept, never the number.\nA value the provider did not report is ``None``, never 0 (a price is often reported only\nsome time after the call).",
+      "properties": {
+        "answered_ms": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Answered Ms"
+        },
+        "call_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Call Id"
+        },
+        "duration_seconds": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Duration Seconds"
+        },
+        "from_last4": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9]{1,4}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "From Last4"
+        },
+        "observes": {
+          "default": [],
+          "items": {
+            "enum": [
+              "dtmf",
+              "hangup",
+              "transfer"
+            ],
+            "type": "string"
+          },
+          "title": "Observes",
+          "type": "array"
+        },
+        "price": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Price"
+        },
+        "price_unit": {
+          "anyOf": [
+            {
+              "maxLength": 8,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Price Unit"
+        },
+        "provider": {
+          "title": "Provider",
+          "type": "string"
+        },
+        "status": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Status"
+        },
+        "to_last4": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9]{1,4}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "To Last4"
+        }
+      },
+      "required": [
+        "provider"
+      ],
+      "title": "CallInfo",
       "type": "object"
     },
     "CreatedArtifact": {
@@ -1275,6 +1552,17 @@
       "additionalProperties": false,
       "description": "A voice attempt's timeline on its monotonic clock (ADR-0053, ADR-0055).",
       "properties": {
+        "call": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CallInfo"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "codec": {
           "enum": [
             "pcm16",
@@ -1425,6 +1713,17 @@
       "default": false,
       "title": "Artifacts Checked",
       "type": "boolean"
+    },
+    "attack": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AttackLog"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "attempt_index": {
       "title": "Attempt Index",

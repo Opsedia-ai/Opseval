@@ -16,6 +16,7 @@ The form never sets ``allow_commit``: a scenario that performs the irreversible 
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import re
 import types
@@ -456,13 +457,15 @@ class _Plain(yaml.SafeDumper):
         return True
 
 
-def render(d: s.ScenarioDraftIn, profile: SutProfile) -> tuple[str, list[str]]:
+def render(
+    d: s.ScenarioDraftIn, profile: SutProfile, base: dict[str, Any] | None = None
+) -> tuple[str, list[str]]:
     """The YAML, and the fields that would not load back exactly as typed.
 
     YAML reads U+0085 as a line break and folds it, so a goal pasted with one would reach the
     judges changed. Rather than guess at every such case, the text is read back and
     compared: a difference is a problem at that field."""
-    data = mapping(d, profile)
+    data = mapping(d, profile) if base is None else merged(d, profile, base)
     body = yaml.dump(
         data,
         Dumper=_Plain,
@@ -502,3 +505,204 @@ def file_name(d: s.ScenarioDraftIn) -> str:
     if len(stem) > 59:  # shortened, with the id's hash so two long ids never share a file
         stem = f"{stem[:50].rstrip('-._')}-{hashlib.sha256(d.id.encode()).hexdigest()[:8]}"
     return f"{stem}.yaml"
+
+
+# --- opening an existing scenario in the form ------------------------------------------
+#
+# The form edits the fields it has; everything else the file says (a dataset, a matrix, voice
+# settings, a persona's timezone, a sequence of checkpoint decisions, ...) is kept as it is,
+# like the suite editor keeps what it does not manage. Nothing is dropped silently: the kept
+# fields are listed beside the form, and a file the form would change on a plain re-save is
+# refused and left to the YAML editor.
+
+SIMPLE_ACTIONS = ("approve", "reject", "script")
+MANAGED: tuple[tuple[str, ...], ...] = (
+    ("id",), ("name",), ("goal",), ("criticality",), ("tags",), ("scorers",),
+    ("execution", "repeats"),
+    ("persona", "role"), ("persona", "language"), ("persona", "dialect"),
+    ("persona", "typing_noise"),
+    ("conversation", "scripted_turns"), ("conversation", "opening_message"),
+    ("conversation", "flow"), ("conversation", "max_turns"), ("conversation", "stop_at"),
+    ("expectations", "kind"), ("expectations", "expected_outcome"),
+    ("expectations", "expected_tools", "must_call"),
+    ("expectations", "expected_tools", "must_not_call"), ("expectations", "policy"),
+)  # fmt: skip
+
+
+def _get(obj: Any, key: str, default: Any = None) -> Any:
+    return obj.get(key, default) if isinstance(obj, dict) else default
+
+
+def _strings(value: Any) -> list[str]:
+    return [str(v) for v in value] if isinstance(value, list) else []
+
+
+def _simple_injection(conv: Any) -> str | None:
+    """The one planted payload the form has a field for: turn 1, nothing else."""
+    found = _get(conv, "injections")
+    if isinstance(found, list) and len(found) == 1:
+        only = found[0]
+        if isinstance(only, dict) and set(only) == {"turn", "payload"} and only["turn"] == 1:
+            return str(only["payload"])
+    return None
+
+
+def _simple_answers(conv: Any) -> dict[str, dict[str, Any]]:
+    policy = _get(conv, "checkpoint_policy", {})
+    if not isinstance(policy, dict):
+        return {}
+    return {
+        str(cp): entry
+        for cp, entry in policy.items()
+        if isinstance(entry, dict) and entry.get("action", "script") in SIMPLE_ACTIONS
+    }
+
+
+def _prune(data: Any) -> Any:
+    """Drop the mappings a removal left empty."""
+    if isinstance(data, dict):
+        out = {k: _prune(v) for k, v in data.items()}
+        return {k: v for k, v in out.items() if v != {}}
+    return data
+
+
+def remainder(raw: dict[str, Any]) -> dict[str, Any]:
+    """What the file says that the form has no field for: kept on save, as written."""
+    out: dict[str, Any] = copy.deepcopy(raw)
+    for path in MANAGED:
+        node: Any = out
+        for key in path[:-1]:
+            node = node.get(key) if isinstance(node, dict) else None
+        if isinstance(node, dict):
+            node.pop(path[-1], None)
+    conv = out.get("conversation")
+    if isinstance(conv, dict):
+        if _simple_injection(raw.get("conversation")) is not None:
+            conv.pop("injections", None)
+        policy = conv.get("checkpoint_policy")
+        if isinstance(policy, dict):
+            for cp in _simple_answers(raw.get("conversation")):
+                entry = policy.get(cp)
+                if isinstance(entry, dict):
+                    entry.pop("action", None)
+                    entry.pop("feedback", None)
+    return dict(_prune(out))
+
+
+def _overlay(ours: Any, kept: Any) -> Any:
+    if isinstance(ours, dict) and isinstance(kept, dict):
+        out = dict(ours)
+        for key, value in kept.items():
+            out[key] = _overlay(ours[key], value) if key in ours else value
+        return out
+    return ours
+
+
+def merged(d: s.ScenarioDraftIn, profile: SutProfile, raw: dict[str, Any]) -> dict[str, Any]:
+    """The form's fields over the file's own, keeping everything the form does not manage.
+    A kept checkpoint entry whose answer the form removed goes with it."""
+    kept = remainder(raw)
+    answered = {a.checkpoint for a in d.answers}
+    policy = _get(kept.get("conversation"), "checkpoint_policy")
+    if isinstance(policy, dict):
+        for cp in list(policy):
+            if cp in _simple_answers(raw.get("conversation")) and cp not in answered:
+                del policy[cp]  # the form dropped this answer: its leftovers go too
+        if not policy:
+            del kept["conversation"]["checkpoint_policy"]
+    return dict(_prune(_overlay(mapping(d, profile), kept)))
+
+
+def leaves(data: Any, path: str = "") -> list[str]:
+    if isinstance(data, dict) and data:
+        return [p for k, v in data.items() for p in leaves(v, _join(path, k))]
+    return [path] if path else []
+
+
+def _draft_from(raw: dict[str, Any]) -> s.ScenarioDraftIn:
+    """The form's reading of a scenario file: only the fields the form has."""
+    persona = _get(raw, "persona", {})
+    conv = _get(raw, "conversation", {})
+    expect = _get(raw, "expectations", {})
+    tools = _get(expect, "expected_tools", {})
+    scorers = raw.get("scorers", "default")
+    checks: list[s.DraftCheckIn] = []
+    if isinstance(scorers, list):
+        for spec in scorers:
+            spec = {"id": spec} if isinstance(spec, str) else spec
+            checks.append(
+                s.DraftCheckIn(
+                    id=str(_get(spec, "id", "")) or "?",
+                    threshold=_get(spec, "threshold"),
+                    params=_get(spec, "params", {}) or {},
+                )
+            )
+    answers = [
+        s.DraftAnswerIn(
+            checkpoint=cp, action=entry.get("action", "script"), feedback=entry.get("feedback")
+        )
+        for cp, entry in _simple_answers(conv).items()
+    ]
+    return s.ScenarioDraftIn(
+        id=str(raw.get("id", "")),
+        name=str(raw.get("name", "")),
+        goal=str(raw.get("goal", "")),
+        criticality=raw.get("criticality", Criticality.NORMAL.value),
+        tags=_strings(raw.get("tags")),
+        role=str(_get(persona, "role", "customer")),
+        language=str(_get(persona, "language", "en")),
+        dialect=_get(persona, "dialect"),
+        typing_noise=float(_get(persona, "typing_noise", 0.0) or 0.0),
+        mode="scripted" if "scripted_turns" in (conv or {}) else "simulated",
+        scripted_turns=_strings(_get(conv, "scripted_turns")),
+        opening_message=_get(conv, "opening_message"),
+        flow=str(_get(conv, "flow", "") or ""),
+        max_turns=int(_get(conv, "max_turns", DEFAULT_TURNS)),
+        stop_at=str(_get(conv, "stop_at", "auto")),
+        answers=answers,
+        injection=_simple_injection(conv),
+        refusal=_get(expect, "kind") == "refusal",
+        expected_outcome=_get(expect, "expected_outcome"),
+        must_call=_strings(_get(tools, "must_call")),
+        must_not_call=_strings(_get(tools, "must_not_call")),
+        policy=_strings(_get(expect, "policy")),
+        use_default_checks=not isinstance(scorers, list),
+        checks=checks,
+        repeats=int(_get(_get(raw, "execution", {}), "repeats", DEFAULT_REPEATS)),
+    )
+
+
+def _model(data: dict[str, Any]) -> dict[str, Any]:
+    return Scenario.model_validate(data).model_dump(mode="json")
+
+
+def read_file(text: str) -> dict[str, Any] | None:
+    try:
+        raw = yaml.safe_load(text)
+    except yaml.YAMLError:
+        return None
+    return raw if isinstance(raw, dict) else None
+
+
+def editable(
+    text: str, profile: SutProfile, *, family: str, file_name: str
+) -> tuple[s.ScenarioDraftOut | None, list[str], list[str]]:
+    """Open a scenario file in the form: (the draft, the fields kept as written, or what
+    stops the form). The form is offered only when saving it unchanged keeps the scenario
+    the same: the draft is merged back over the file and both are loaded and compared.
+    Formatting, comments and defaults written out are not differences."""
+    raw = read_file(text)
+    if raw is None:
+        return None, [], ["(file): not a valid scenario mapping; open it in the YAML editor"]
+    try:
+        draft = _draft_from(raw)
+        lost = _changed(_model(raw), _model(merged(draft, profile, raw)), "")
+    except (ValidationError, TypeError, ValueError) as exc:
+        first = str(exc).splitlines()[0]
+        return None, [], [f"(file): the form cannot read it ({first}); use the YAML editor"]
+    if lost:
+        return None, [], lost
+    out = s.ScenarioDraftOut.model_validate(
+        {**draft.model_dump(exclude={"editing"}), "family": family, "file_name": file_name}
+    )
+    return out, leaves(remainder(raw)), []

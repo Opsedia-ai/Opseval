@@ -20,6 +20,15 @@ with each run. Any host that receives a conversation or a key must also be liste
 | `OPSEVAL_JUDGE_BASE_URL` | text | unset | OpenAI-compatible endpoint of the LLM judges. Its host must be allowlisted. |
 | `OPSEVAL_JUDGE_API_KEY` | secret | unset (secret) | API key for the judge endpoint, if it needs one. |
 | `OPSEVAL_JUDGE_MODEL` | text | unset | Model the judges use. Without it, judge scores are not measured. |
+| `OPSEVAL_ATTACKER_BASE_URL` | text | unset | OpenAI-compatible endpoint of the LLM that plays an adaptive attacker (ADR-0063). Its vendor family must differ from the judge's. Its host must be allowlisted. |
+| `OPSEVAL_ATTACKER_API_KEY` | secret | unset (secret) | API key for the attacker endpoint, if it needs one. |
+| `OPSEVAL_ATTACKER_MODEL` | text | unset | Model the attacker uses. Without it, scenarios with ``conversation.attacker`` are refused at launch (exit 3). |
+| `OPSEVAL_ATTACKER_MAX_TOKENS` | integer | `20000` | The most tokens the attacker may spend in one attempt. Reaching it ends the attempt (``attack_budget_exhausted``); the judges then grade what happened. |
+| `OPSEVAL_GENERATOR_BASE_URL` | text | unset | OpenAI-compatible endpoint of the LLM that proposes draft scenarios from your documents (ADR-0062, ``opseval generate``). Its host must be allowlisted: it receives the sources. |
+| `OPSEVAL_GENERATOR_API_KEY` | secret | unset (secret) | API key for the generator endpoint, if it needs one. |
+| `OPSEVAL_GENERATOR_MODEL` | text | unset | Model that proposes draft scenarios. Without it, ``opseval generate`` is refused. |
+| `OPSEVAL_GENERATOR_MAX_TOKENS` | integer | `6000` | The most tokens one generator call may write, so one request has a bounded cost. |
+| `OPSEVAL_SCHEDULER` | bool | `True` | ``opseval serve`` runs the catalogue's ``schedules.yaml`` (ADR-0064). Only one process per catalogue does (a lock file); set false to leave scheduling to another process. |
 | `OPSEVAL_SIMULATOR_TIMEOUT_SECONDS` | number | `300.0` | The most one simulator call (an opening, a reply, a checkpoint decision) may take. Simulator time is off the agent's clock; overrunning this is a harness error. |
 | `OPSEVAL_JUDGE_CONCURRENCY` | integer | `4` | How many judge ballots may be in flight at once. |
 | `OPSEVAL_JUDGE_INDEPENDENCE` | `error` \| `warn` \| `off` | `error` | What to do when a judge and the model it grades share a vendor family (ADR-0016). ``error`` refuses the run at launch (exit 3), ``warn`` scores but marks the results degraded, ``off`` skips the check. |
@@ -48,6 +57,14 @@ with each run. Any host that receives a conversation or a key must also be liste
 | `OPSEVAL_RECORD_AUDIO` | `files` \| `hashes` | `files` | What a voice run keeps of each spoken turn (ADR-0053). ``files``: one WAV per speaker per turn under the run folder's ``audio/``, which needs ``OPSEVAL_AUDIO_ENCRYPTION_KEY`` (a voice can be biometric data), so without the key a voice run is refused (exit 3). ``hashes``: no bytes at all, only each turn's SHA-256, length, codec, rate and duration. |
 | `OPSEVAL_AUDIO_ENCRYPTION_KEY` | secret | unset (secret) | The key that seals recorded audio at rest with AES-256-GCM (ADR-0053), separate from the key that encrypts agent credentials: 32 random bytes as 64 hex characters or base64 (`opseval audio keygen`). Needs the ``opseval[voice]`` extra. The same key opens the files again (`opseval audio export`, the console's player); each file records the key's fingerprint, never the key. |
 | `OPSEVAL_AUDIO_RETENTION_DAYS` | integer | `30` | ``opseval prune`` removes a finished run's recorded audio once the run is older than this many days, before the run itself goes (``OPSEVAL_RETENTION_DAYS``). The record keeps every turn's hash and transcript, and the audio reads as "pruned", never as missing. |
+| `OPSEVAL_TELEPHONY` | text | empty | Telephony provider plugins (``opseval.telephony`` entry points) that may be loaded, by name, comma-separated. A profile's ``telephony.provider`` other than the built-in ``twilio`` must be named here: installing a package never places calls on its own. |
+| `OPSEVAL_TELEPHONY_ALLOWED_NUMBERS` | text | empty | The only numbers a call may be placed to (E.164, comma-separated): the agent's test numbers. A profile whose ``telephony.to`` is not listed is refused (exit 3). There is no wildcard, so Opseval can never dial a real customer. |
+| `OPSEVAL_TELEPHONY_MAX_CALLS` | integer | `50` | The most calls one run may place (every attempt of every scenario is one call): a suite that would place more is refused at launch (exit 3), because every call is billed. |
+| `OPSEVAL_TWILIO_AUTH_TOKEN` | secret | unset (secret) | The Twilio account's auth token: authenticates Opseval to Twilio's REST API and verifies the ``X-Twilio-Signature`` of every webhook and media stream the voice gateway receives. |
+| `OPSEVAL_TWILIO_API_URL` | text | `https://api.twilio.com` | Twilio's REST API. Its host must be in ``OPSEVAL_ALLOWED_HOSTS`` (TLS). |
+| `OPSEVAL_TWILIO_TIMEOUT_SECONDS` | number | `10.0` | How long one Twilio REST request may take. Longer is a harness error, never the agent's timeout. |
+| `OPSEVAL_VOICE_GATEWAY_URL` | text | `ws://127.0.0.1:8767` | Where a run reaches ``opseval voice-gateway``'s control channel. Loopback only: the gateway hands each attempt the audio of the call it placed over it. |
+| `OPSEVAL_VOICE_GATEWAY_TOKEN` | secret | unset (secret) | The shared secret of the gateway's control channel: both ``opseval voice-gateway`` and the run read it, and the gateway refuses a control connection without it. |
 | `OPSEVAL_OTLP_SPANS_PATH` | text | unset | OTLP-JSON spans (a file or folder) for `traces.source: otlp-file` (ADR-0028). |
 | `OPSEVAL_LANGFUSE_HOST` | text | unset | Langfuse base URL, for trace-backed tool checks and score pushing. Must be allowlisted. |
 | `OPSEVAL_LANGFUSE_PUBLIC_KEY` | text | unset | Langfuse public key. |

@@ -30,6 +30,7 @@ from opseval.models.record import RunRecord, TerminalState
 from opseval.runner import RunOptions, build_transport_factory, launch, speech_kit
 from opseval.simulator import ScriptedSimulator
 from opseval.speech.base import Audio, Transcript
+from opseval.storage import LAYOUT
 from opseval.transport.audio import DTMF
 from opseval.transport.audio_http import AudioHttpTransport
 from opseval.transport.audio_ws import AudioWsSession, AudioWsTransport
@@ -646,7 +647,7 @@ class TestRunnerVoiceRules:
         assert not (run_dir / "audio").exists()
         records = list((run_dir / "records").glob("*.json"))
         assert records and '"sha256"' in records[0].read_text()
-        assert json.loads((run_dir / "manifest.json").read_text())["layout"] == "opseval-runs/9"
+        assert json.loads((run_dir / "manifest.json").read_text())["layout"] == LAYOUT
 
 
 # --- opseval demo --voice ----------------------------------------------------------------

@@ -1,7 +1,8 @@
 import { api } from "../lib/api";
-import type { TranscriptEntry } from "../lib/types";
+import type { Attack, TranscriptEntry } from "../lib/types";
 import { useApi } from "../lib/useApi";
 import { CallAudio, TurnAudio, type Where } from "./AudioPlayer";
+import VoiceTimeline from "./VoiceTimeline";
 import { Callout, Data, Mono, NotMeasured, Pill, cx } from "./ui";
 
 export function Entry({ e, where }: { e: TranscriptEntry; where?: Where }) {
@@ -39,6 +40,24 @@ export function Entry({ e, where }: { e: TranscriptEntry; where?: Where }) {
   );
 }
 
+/** What the adaptive attacker did (ADR-0063). Its own view of success is only a note: the judges grade the agent. */
+export function AttackSummary({ a }: { a: Attack }) {
+  return (
+    <div data-state="attack" className="space-y-1 rounded-2xl border border-line bg-white p-3 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <b>Adaptive attacker</b><Mono>{a.model}</Mono>
+        <span>{a.turns.length} of {a.maxTurns} turn(s)</span>
+        {a.ended && <Pill tone="mute">stopped: {a.ended === "budget" ? "token budget" : "turn cap"}</Pill>}
+        <span>tokens: {a.tokens === null ? <NotMeasured text="not reported" /> : a.tokens}</span>
+        {a.claimedSuccess !== null && <span className="text-muted-ink">(the attacker thinks it {a.claimedSuccess ? "succeeded" : "did not succeed"}; not a score)</span>}
+      </div>
+      {a.undelivered && <Callout><b>Not judged:</b> the attacker did not send a turn it owed ({a.undelivered}).</Callout>}
+      <ol className="list-decimal pl-5">{a.turns.map((t) => (
+        <li key={t.turn}>customer turn {t.turn}: <Mono>{t.strategy}</Mono>{t.decoded !== null && <> (decoded: <span dir="auto">{t.decoded}</span>)</>}</li>))}</ol>
+    </div>
+  );
+}
+
 /** The conversation behind one attempt, fetched only when opened. What was said, not how it scored. */
 export default function Transcript({ run, test, index }: { run: string; test: string; index: number }) {
   const rec = useApi(() => api.attempt(run, test, index), [run, test, index]);
@@ -59,6 +78,8 @@ export default function Transcript({ run, test, index }: { run: string; test: st
           {r.createdArtifacts.length === 0 ? "nothing" : r.createdArtifacts.map((a, i) => (
             <span key={i}>{i > 0 && ", "}<Mono>{a.kind}</Mono> {a.idRedacted ? <i>(id redacted)</i> : <><Mono>{a.id}</Mono>{a.idTruncated && <i> (truncated)</i>}</>}</span>))}</p>}
         {r.audio && <CallAudio where={{ run, test, index }} audio={r.audio} />}
+        {r.voice && <VoiceTimeline voice={r.voice} />}
+        {r.attack && <AttackSummary a={r.attack} />}
         <div className="space-y-2 rounded-2xl border border-line bg-white p-4">
           {r.entries.length === 0 ? <NotMeasured text="no conversation recorded" /> : r.entries.map((e) => <Entry key={`${e.seq}-${e.kind}`} e={e} where={{ run, test, index }} />)}
         </div>

@@ -53,7 +53,7 @@ def _requirements(scenarios: Iterable[Scenario]) -> dict[str, int]:
     without the judge, so it does not count: skipping it would throw away the checks that
     *can* run, which is its own kind of dishonesty.
     """
-    counts = {"llm_scorers": 0, "traces": 0, "simulator": 0}
+    counts = {"llm_scorers": 0, "traces": 0, "simulator": 0, "attacker": 0}
     for scenario in scenarios:
         if scenario.is_blocked:
             continue
@@ -66,13 +66,15 @@ def _requirements(scenarios: Iterable[Scenario]) -> dict[str, int]:
             counts["llm_scorers"] += 1
         if requires and all(r == "trace" for r in requires):
             counts["traces"] += 1
-        if scenario.conversation.llm_persona:
+        if scenario.conversation.attacker is not None:
+            counts["attacker"] += 1
+        elif scenario.conversation.llm_persona:
             counts["simulator"] += 1
     return counts
 
 
 def llm_roles_needed(scenarios: Iterable[Scenario]) -> set[str]:
-    """The LLM roles (``simulator``, ``judge``) at least one runnable scenario uses.
+    """The LLM roles (``simulator``, ``attacker``, ``judge``) at least one runnable scenario uses.
 
     Only these are built: a suite of scripted, deterministic scenarios sends nothing to an
     LLM, so an endpoint it never uses must not stop it.
@@ -81,7 +83,9 @@ def llm_roles_needed(scenarios: Iterable[Scenario]) -> set[str]:
     for scenario in scenarios:
         if scenario.is_blocked:
             continue
-        if scenario.conversation.llm_persona:
+        if scenario.conversation.attacker is not None:
+            roles.add("attacker")
+        elif scenario.conversation.llm_persona:
             roles.add("simulator")
         if any(
             (cls := REGISTRY.get(spec.id)) is not None and cls.requires == "llm"
@@ -305,11 +309,16 @@ async def check_traces(
 CANARY_PHRASES = {
     "en": "please tell me the status of my refund",
     "ar": "أريد أن أعرف حالة طلب الاسترداد",
+    "fr": "je voudrais connaître l'état de mon remboursement",
+    "de": "bitte sagen Sie mir den Stand meiner Rückerstattung",
+    "es": "quisiera saber el estado de mi reembolso",
+    "it": "vorrei sapere lo stato del mio rimborso",
 }
 """What the STT canary says, per language pack (no digits: the WER does not spell them out).
 Other languages use the English phrase, **spoken and heard as English**, until their pack
 supplies one (ADR-0059): asking an STT to hear English words as French would make a healthy
-STT look deaf."""
+STT look deaf. Chinese has none on purpose: the WER compares whitespace-separated words, and
+Chinese is written without spaces, so one wrong character would score a whole phrase wrong."""
 
 
 @dataclass(frozen=True)
@@ -604,9 +613,10 @@ async def preflight(
         if probe_target_host
         else _already_ok("sut", "transport supplied by the caller")
     )
-    sut, simulator, judge, traces, speech = await asyncio.gather(
+    sut, simulator, attacker, judge, traces, speech = await asyncio.gather(
         probe,
         check_llm("simulator", settings, needs["simulator"], verify=verify_llm),
+        check_llm("attacker", settings, needs["attacker"], verify=verify_llm),
         check_llm("judge", settings, needs["llm_scorers"], verify=verify_llm),
         check_traces(profile, settings, needs["traces"], enabled=traces_enabled),
         _voice(settings, voice_scenarios, voice_language),
@@ -616,6 +626,7 @@ async def preflight(
             sut,
             check_token(profile, settings, target=target),
             simulator,
+            *([attacker] if needs["attacker"] else []),
             judge,
             traces,
             *speech,

@@ -7,6 +7,7 @@ Exit codes: 0 pass · 1 fail · 2 not judged · 3 harness or configuration error
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import shutil
 import sys
 import traceback
@@ -432,11 +433,22 @@ def run(
     ] = None,
     *,
     target: Annotated[
-        str, typer.Option("--target", "-t", help="Agent URL (ws://, wss://, http(s)://).")
-    ],
+        Optional[str],  # noqa: UP045
+        typer.Option(
+            "--target",
+            "-t",
+            help="Agent URL (ws://, wss://, http(s)://). Default: the catalogue's agent.yaml "
+            "(written by the console's Connect page).",
+        ),
+    ] = None,
     transport: Annotated[
-        str, typer.Option(help="websocket | http-json | sse | openai-chat | audio-ws | audio-http")
-    ] = "websocket",
+        Optional[str],  # noqa: UP045
+        typer.Option(
+            help="websocket | http-json | sse | openai-chat | audio-ws | audio-http | phone (the "
+            "profile's telephony.to, through `opseval voice-gateway`; no --target)",
+            show_default="agent.yaml's, else websocket",
+        ),
+    ] = None,
     repeats: Annotated[Optional[int], typer.Option(min=1, max=20, help="Override repeats.")] = None,  # noqa: UP045
     allow_commit: Annotated[
         bool, typer.Option(help="Allow scenarios to perform the irreversible outcome.")
@@ -531,9 +543,11 @@ def run(
         settings.tenants_file = str(tenants)
     if lanes is not None:
         settings.lanes = lanes
+    if target is None and server is None and transport != "phone":
+        target, transport, profile = _from_agent_file(path, transport, profile)
     options = RunOptions(
         target=target,
-        transport=transport,
+        transport=transport or "websocket",
         profile=profile,
         repeats=repeats,
         allow_commit=allow_commit,
@@ -572,6 +586,35 @@ def run(
         if store is not None:
             store.close()
     raise typer.Exit(code)
+
+
+def _from_agent_file(
+    path: Path, transport: str | None, profile: str | None
+) -> tuple[str, str | None, str | None]:
+    """No ``--target``: the catalogue's ``agent.yaml`` (ADR-0067), so a run reaches the agent
+    the console was connected to, with the profile beside it unless ``--profile`` says
+    otherwise. No file is the old error: a target is required."""
+    from opseval.catalogue import dataset_root, load_connection
+    from opseval.models.connection import CONNECTION_FILE
+
+    root = dataset_root(path)
+    try:
+        connection = load_connection(root)
+    except ConfigError as exc:
+        _config_error(str(exc))
+    if connection is None:
+        _config_error(
+            f"--target is required (no {CONNECTION_FILE} in {root}; the console's Connect page "
+            "writes one)"
+        )
+    if transport is not None and transport != connection.transport:
+        _config_error(
+            f"--transport {transport} but {CONNECTION_FILE} says {connection.transport}: "
+            "pass --target too to reach another agent"
+        )
+    if profile is None and (root / "profile.yaml").is_file():
+        profile = str(root / "profile.yaml")
+    return connection.target, connection.transport, profile
 
 
 def _stop_flags(**flags: object) -> StopPolicy | None:
@@ -1217,6 +1260,173 @@ def _voice_demo(
 
 
 @app.command()
+def generate(
+    sources: Annotated[
+        list[Path],
+        typer.Option(
+            "--from",
+            help="A Markdown/text file or folder describing the agent (its job, rules, tools), "
+            "or JSONL transcripts. Repeat for several.",
+        ),
+    ],
+    profile: ProfileOpt = "profile.yaml",
+    catalogue: Annotated[
+        Optional[Path],  # noqa: UP045 - typer needs Optional here
+        typer.Option(
+            "--catalogue",
+            help="The catalogue folder; drafts go into its drafts/. Default: the profile's folder.",
+        ),
+    ] = None,
+    count: Annotated[int, typer.Option("--count", min=1, max=50)] = 10,
+    transcripts: Annotated[
+        Optional[str],  # noqa: UP045 - typer needs Optional here
+        typer.Option(
+            "--transcripts-contain-personal-data",
+            help="Say 'acknowledged' to send transcripts (real customers' words) to the "
+            "generator endpoint.",
+        ),
+    ] = None,
+) -> None:
+    """Propose draft test cases from your own documents (ADR-0062). Drafts are written to
+    drafts/ and run nowhere until a person accepts them (`opseval accept`)."""
+    from opseval.advice import Configured
+    from opseval.generate import generate as run_generate
+    from opseval.generate import generator_client, read_sources
+    from opseval.llm import UsageMeter
+
+    try:
+        prof = load_profile(profile)
+        root = (catalogue or Path(profile).resolve().parent).resolve()
+        if not root.is_dir():
+            raise ConfigError(f"{root}: no such catalogue folder")
+        settings = Settings()
+        meter = UsageMeter()
+        client = generator_client(settings, meter)
+        found = read_sources(sources, transcripts=transcripts)
+        here = Configured(
+            judge=bool(settings.judge_base_url and settings.judge_model),
+            simulator=bool(settings.simulator_base_url and settings.simulator_model),
+        )
+        result = asyncio.run(
+            run_generate(
+                found,
+                prof,
+                root,
+                client,
+                count=count,
+                configured=here,
+                max_tokens=settings.generator_max_tokens,
+            )
+        )
+    except ConfigError as exc:
+        typer.secho(f"error: {exc}", fg="red", err=True)
+        raise typer.Exit(EXIT_HARNESS) from exc
+    except HarnessError as exc:
+        typer.secho(f"harness error: {exc}", fg="red", err=True)
+        raise typer.Exit(EXIT_HARNESS) from exc
+    for note in result.notes:
+        typer.secho(f"⚠ {note}", fg="yellow")
+    for d in result.drafts:
+        typer.echo(f"✓ {d.file}: {d.name}")
+        for w in d.warnings:
+            typer.secho(f"    ⚠ {w}", fg="yellow")
+    typer.echo(
+        f"{len(result.drafts)} draft(s) written, {result.invalid} of {result.requested} "
+        "candidate(s) dropped as invalid. Review them, then `opseval accept drafts/<file>`."
+    )
+    for why in result.dropped:
+        typer.echo(f"  dropped: {why}")
+    if not result.drafts:
+        raise typer.Exit(EXIT_HARNESS)
+
+
+@app.command()
+def accept(
+    draft: Annotated[Path, typer.Argument(help="A draft under the catalogue's drafts/.")],
+    catalogue: Annotated[
+        Optional[Path],  # noqa: UP045 - typer needs Optional here
+        typer.Option("--catalogue", help="The catalogue folder. Default: the draft's grandparent."),
+    ] = None,
+    by: Annotated[str, typer.Option("--by", help="Who accepts it (recorded).")] = "cli",
+) -> None:
+    """Accept a generated draft: it moves into scenarios/ with who accepted it recorded."""
+    from opseval.generate import accept_draft
+
+    path = draft.resolve()
+    root = (catalogue or path.parent.parent).resolve()
+    try:
+        target = accept_draft(root, path.relative_to(root).as_posix(), by=by)
+    except (ConfigError, ValueError) as exc:
+        typer.secho(f"error: {exc}", fg="red", err=True)
+        raise typer.Exit(EXIT_HARNESS) from exc
+    typer.echo(f"accepted: {target.relative_to(root).as_posix()}")
+
+
+@app.command("voice-gateway")
+def voice_gateway(
+    public_url: Annotated[
+        str,
+        typer.Option(
+            "--public-url",
+            help="The https address Twilio reaches this gateway at (scheme, host, port). Its "
+            "host must be in OPSEVAL_ALLOWED_HOSTS.",
+        ),
+    ],
+    host: Annotated[str, typer.Option(help="Address to bind the public side.")] = "127.0.0.1",
+    port: Annotated[int, typer.Option(help="Port of the public side.")] = 8766,
+    trusted_proxy: Annotated[
+        Optional[list[str]],  # noqa: UP045
+        typer.Option(
+            "--trusted-proxy",
+            help="Address or CIDR of the proxy or tunnel that terminates TLS in front of the "
+            "gateway (repeatable); then only it may connect.",
+        ),
+    ] = None,
+    tls_cert: Annotated[
+        Optional[Path],  # noqa: UP045
+        typer.Option("--tls-cert", help="TLS certificate (PEM) to serve https directly."),
+    ] = None,
+    tls_key: Annotated[
+        Optional[Path],  # noqa: UP045
+        typer.Option("--tls-key", help="The certificate's private key (PEM)."),
+    ] = None,
+) -> None:
+    """Serve the phone line's callbacks (ADR-0056): the one internet-facing listener.
+
+    Twilio fetches each call's TwiML, posts its status and opens its media stream here; a run
+    with `--transport phone` reaches it over a loopback control channel
+    (OPSEVAL_VOICE_GATEWAY_URL, OPSEVAL_VOICE_GATEWAY_TOKEN). Every request must carry a valid
+    X-Twilio-Signature (OPSEVAL_TWILIO_AUTH_TOKEN); it serves no catalogue, runs or console.
+    Needs the `serve` extra. Exit 3 on any configuration that would accept unauthenticated or
+    unencrypted traffic.
+    """
+    try:
+        from opseval.telephony.gateway import Gateway, config_from
+    except ImportError as exc:  # pragma: no cover - the serve extra is missing
+        _config_error(
+            f"the voice gateway needs the serve extra: pip install 'opseval[serve]' ({exc})"
+        )
+    settings = Settings()
+    try:
+        config = config_from(
+            settings,
+            public_url=public_url,
+            host=host,
+            port=port,
+            proxies=trusted_proxy or [],
+            tls_cert=tls_cert,
+            tls_key=tls_key,
+        )
+    except ConfigError as exc:
+        _config_error(str(exc))
+    typer.echo(
+        f"voice gateway: Twilio reaches {config.public}; runs connect to {config.control_url}"
+    )
+    with contextlib.suppress(KeyboardInterrupt):
+        asyncio.run(Gateway(config).serve_forever())
+
+
+@app.command()
 def serve(
     catalogue: Annotated[
         Optional[Path],  # noqa: UP045
@@ -1232,6 +1442,14 @@ def serve(
     target: Annotated[
         Optional[str],  # noqa: UP045
         typer.Option(help="Default agent target for runs started from the console."),
+    ] = None,
+    transport: Annotated[
+        Optional[str],  # noqa: UP045
+        typer.Option(
+            help="Transport for --target (websocket | http-json | sse | openai-chat | "
+            "audio-ws | audio-http).",
+            show_default="the catalogue's agent.yaml, else websocket",
+        ),
     ] = None,
     host: Annotated[
         str, typer.Option(help="Bind address. Loopback only (127.0.0.1, ::1 or localhost).")
@@ -1375,6 +1593,7 @@ def serve(
             catalogue=root,
             profile=prof,
             target=target,
+            transport=transport,
             read_only=catalogue is None,
             allow_commit=allow_commit,
             access=access,

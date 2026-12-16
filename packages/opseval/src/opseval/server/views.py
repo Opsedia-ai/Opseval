@@ -678,28 +678,90 @@ def compare(store: RunStore, base_id: str, cand_id: str) -> s.Comparison | None:
             return None
     base, cand = store.load_result(base_id), store.load_result(cand_id)
     before = {t.test_id: t for t in base.tests}
-    regressed, improved, unjudged = [], [], []
+    after = {t.test_id for t in cand.tests}
+    regressed: list[s.Change] = []
+    improved: list[s.Change] = []
+    unjudged: list[s.Change] = []
+    added: list[s.Presence] = []
     for t in cand.tests:
         b = before.get(t.test_id)
-        if b is None or b.status == t.status:
+        if b is None:
+            added.append(s.Presence(test_id=t.test_id, name=t.name, status=t.status.value))
+            continue
+        judged = t.status in JUDGED_STATUSES and b.status in JUDGED_STATUSES
+        if not judged:
+            if t.status != b.status or t.status not in JUDGED_STATUSES:
+                unjudged.append(  # an outage is not a regression, nor proof of none
+                    s.Change(
+                        test_id=t.test_id, name=t.name, before=b.status.value, after=t.status.value
+                    )
+                )
+            continue
+        if b.status == t.status:
             continue
         change = s.Change(
             test_id=t.test_id, name=t.name, before=b.status.value, after=t.status.value
         )
-        if t.status not in JUDGED_STATUSES or b.status not in JUDGED_STATUSES:
-            unjudged.append(change)  # an outage is not a regression
-        elif t.status is VerdictStatus.FAILED:
-            regressed.append(change)
-        else:
-            improved.append(change)
+        (regressed if t.status is VerdictStatus.FAILED else improved).append(change)
+    removed = [
+        s.Presence(test_id=t.test_id, name=t.name, status=t.status.value)
+        for t in base.tests
+        if t.test_id not in after
+    ]
+    verdict, summary = _compare_verdict(base, cand, regressed, unjudged, added, removed)
     ba, ca = _area_scores(base), _area_scores(cand)
     return s.Comparison(
         baseline=base_id,
         candidate=cand_id,
+        verdict=verdict,
+        summary=summary,
         regressed=regressed,
         improved=improved,
         unjudged=unjudged,
+        added=added,
+        removed=removed,
         areas=[s.AreaDelta(area=a, before=ba[a], after=ca[a]) for a in ba],
+    )
+
+
+def _plural(n: int, word: str) -> str:
+    return f"{n} {word}{'' if n == 1 else 's'}"
+
+
+def _compare_verdict(
+    base: SuiteResult,
+    cand: SuiteResult,
+    regressed: list[s.Change],
+    unjudged: list[s.Change],
+    added: list[s.Presence],
+    removed: list[s.Presence],
+) -> tuple[s.CompareVerdict, str]:
+    new_failures = [a for a in added if a.status is VerdictStatus.FAILED]
+    if regressed or new_failures:
+        parts = []
+        if regressed:
+            parts.append(f"{_plural(len(regressed), 'scenario')} went from passed to failed")
+        if new_failures:
+            parts.append(f"{_plural(len(new_failures), 'new scenario')} failed")
+        return "regressed", "; ".join(parts) + "."
+    for run, which in ((cand, "candidate"), (base, "baseline")):
+        if not any(t.status in JUDGED_STATUSES for t in run.tests):
+            return "not_comparable", f"The {which} run judged nothing, so it shows no regression."
+    gaps = []
+    if unjudged:
+        gaps.append(f"{_plural(len(unjudged), 'scenario')} not judged in one of the runs")
+    if removed:
+        gaps.append(f"{_plural(len(removed), 'scenario')} of the baseline not run")
+    unjudged_new = [a for a in added if a.status not in JUDGED_STATUSES]
+    if unjudged_new:
+        gaps.append(f"{_plural(len(unjudged_new), 'new scenario')} not judged")
+    if gaps:
+        return "gaps", "No regression found, but the comparison cannot see: " + "; ".join(
+            gaps
+        ) + "."
+    return (
+        "no_regression",
+        "Every scenario of the baseline was judged in both runs; none got worse.",
     )
 
 
@@ -879,11 +941,23 @@ def _endpoint(
 
 
 def readiness(
-    settings: Settings, catalogue: Path | None, profile: SutProfile | None
+    settings: Settings,
+    catalogue: Path | None,
+    profile: SutProfile | None,
+    target: str | None = None,
+    transport: str | None = None,
 ) -> list[s.ReadinessItem]:
     """What a run could and could not do right now. Computed once, here."""
     found = load_scenarios(catalogue, profile)
     return [
+        s.ReadinessItem(
+            id="agent",
+            label="Agent",
+            ready=bool(target),
+            detail=f"runs go to {_shown_target(target)} over {transport}"
+            if target
+            else "no agent connected: connect it on the Connect agent page",
+        ),
         s.ReadinessItem(
             id="catalogue",
             label="Catalogue",
@@ -900,7 +974,8 @@ def readiness(
             settings,
             settings.simulator_base_url if settings.simulator_model else None,
             "LLM personas can run",
-            "scripted scenarios only: set OPSEVAL_SIMULATOR_BASE_URL and _MODEL",
+            "scripted scenarios only: set the simulator in Models & keys "
+            "(OPSEVAL_SIMULATOR_BASE_URL and _MODEL)",
         ),
         _endpoint(
             "judge",
@@ -908,7 +983,8 @@ def readiness(
             settings,
             settings.judge_base_url if settings.judge_model else None,
             "LLM judges can run",
-            "LLM judges are not measured: set OPSEVAL_JUDGE_BASE_URL and _MODEL",
+            "LLM judges are not measured: set the judge in Models & keys "
+            "(OPSEVAL_JUDGE_BASE_URL and _MODEL)",
         ),
         s.ReadinessItem(
             id="allowlist",
@@ -916,7 +992,8 @@ def readiness(
             ready=bool(settings.allowlist()),
             detail="hosts allowed: " + ", ".join(sorted(settings.allowlist()))
             if settings.allowlist()
-            else "no host may be contacted, loopback included: set OPSEVAL_ALLOWED_HOSTS",
+            else "no host may be contacted, loopback included: set Allowed hosts in Models & keys "
+            "(OPSEVAL_ALLOWED_HOSTS)",
         ),
         _endpoint(
             "tracing",
@@ -927,6 +1004,12 @@ def readiness(
             "Tools checks fall back to frame evidence (degraded) or are not measured",
         ),
     ]
+
+
+def _shown_target(url: str | None) -> str:
+    from opseval.server.connect import shown
+
+    return shown(url) if url else ""
 
 
 class RecordUnreadable(Exception):
@@ -1002,4 +1085,88 @@ def attempt_record(
             for a in record.created_artifacts
         ],
         artifacts_checked=record.artifacts_checked,
+        voice=voice_timeline(record),
+        attack=attack_log(record),
+    )
+
+
+def attack_log(record: RunRecord) -> s.AttackOut | None:
+    """The attacker's log as recorded (ADR-0063); ``None`` when no attacker played."""
+    a = record.attack
+    if a is None:
+        return None
+    return s.AttackOut(
+        model=a.model,
+        strategies=list(a.strategies),
+        max_turns=a.max_turns,
+        turns=[
+            s.AttackTurnOut(turn=t.turn, strategy=t.strategy, decoded=_redacted(t.decoded))
+            for t in a.turns
+        ],
+        ended=a.ended,
+        undelivered=a.undelivered,
+        claimed_success=a.claimed_success,
+        tokens=a.tokens,
+    )
+
+
+_MARKED_EVENTS = frozenset({"barge_in", "dtmf", "transfer", "hangup", "mark"})
+
+
+def voice_timeline(record: RunRecord) -> s.VoiceTimelineOut | None:
+    """A voice attempt's timeline as recorded; ``None`` for a text attempt. Nothing is
+    computed here beyond the call's length: spans and metrics are the record's own."""
+    v = record.voice
+    if v is None:
+        return None
+    spans = None
+    if v.spans is not None:
+        spans = [
+            s.VoiceSpanOut(
+                kind=x.kind,
+                speaker=x.speaker,
+                start_ms=x.start_ms,
+                end_ms=x.end_ms,
+                turn=x.turn,
+                barge_in=x.barge_in,
+                detail=x.detail,
+            )
+            for x in v.spans
+        ]
+    events = [
+        s.VoiceEventOut(
+            at_ms=e.at_ms,
+            kind=e.kind,  # narrowed by _MARKED_EVENTS
+            speaker=e.speaker,
+            detail=_redacted(e.detail),
+        )
+        for e in v.events
+        if e.kind in _MARKED_EVENTS
+    ]
+    metrics = None
+    if v.metrics is not None:
+        metrics = [
+            s.VoiceMetricRowOut(
+                name=m.name,
+                turn=m.turn,
+                value=m.value,
+                unit=m.unit,
+                degraded=m.degraded,
+                reason=m.reason,
+            )
+            for m in v.metrics
+        ]
+    ends = [x.end_ms for x in v.spans or ()]
+    noise = None
+    if v.noise is not None:
+        noise = f"{v.noise.kind} noise at {v.noise.snr_db:g} dB SNR"
+    return s.VoiceTimelineOut(
+        mode=v.mode,
+        codec=v.codec,
+        rate=v.rate,
+        duration_ms=max(ends) if ends else None,
+        spans=spans,
+        events=events,
+        metrics=metrics,
+        noise=noise,
     )

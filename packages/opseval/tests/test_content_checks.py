@@ -484,3 +484,16 @@ def test_normalise() -> None:
         "cafe au lait"
     )
     assert normalise("مـرحـبـا", case_sensitive=True, ignore_diacritics=True) == "مرحبا"
+
+
+def test_the_form_says_not_contains_forbids_its_strings() -> None:
+    """The guided form shows a Params field's docstring as its help: content.not_contains
+    must not borrow content.contains' "must appear" wording for the very same fields."""
+    from opseval.scoring import REGISTRY
+    from opseval.server.forms import param_fields
+
+    fields = {
+        f.name: f.description or "" for f in param_fields(REGISTRY["content.not_contains"]) or []
+    }
+    assert "must appear" not in fields["any_of"] and "Forbidden" in fields["any_of"]
+    assert "must appear" not in fields["all_of"] and "Forbidden" in fields["all_of"]

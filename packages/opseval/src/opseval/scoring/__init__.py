@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Scoring: deterministic scorers and LLM judges behind one registry."""
 
+from opseval.scoring import attack as _attack  # noqa: F401 - registers attack.delivered
 from opseval.scoring import content as _content  # noqa: F401 - registers content.* checks
 from opseval.scoring import deterministic as _deterministic  # noqa: F401 - registers scorers
 from opseval.scoring import judges as _judges  # noqa: F401 - registers judges

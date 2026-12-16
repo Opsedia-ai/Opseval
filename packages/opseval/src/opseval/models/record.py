@@ -304,6 +304,35 @@ class VoiceMetricInputs(Frozen):
     barge_ins: tuple[VoiceBargeIn, ...] = ()
 
 
+class CallInfo(Frozen):
+    """The phone call behind a voice attempt (ADR-0056), as the provider reported it.
+
+    Phone numbers are personal data: only their last four digits are kept, never the number.
+    A value the provider did not report is ``None``, never 0 (a price is often reported only
+    some time after the call)."""
+
+    provider: str
+    call_id: str | None = None
+    """The provider's id for the call (Twilio's ``CallSid``), to find it in the provider's
+    console."""
+    status: str | None = None
+    """The call's last status as the provider names it (``completed``, ``busy``, ...)."""
+    to_last4: str | None = Field(default=None, pattern=r"^[0-9]{1,4}$")
+    """The last four digits of the number called (the agent's)."""
+    from_last4: str | None = Field(default=None, pattern=r"^[0-9]{1,4}$")
+    """The last four digits of the number the call came from."""
+    answered_ms: float | None = Field(default=None, ge=0)
+    """When the call's media began, on the attempt's clock."""
+    duration_seconds: float | None = Field(default=None, ge=0)
+    price: float | None = Field(default=None, ge=0)
+    """What the provider charged for the call, in ``price_unit``."""
+    price_unit: str | None = Field(default=None, max_length=8)
+    observes: tuple[Literal["dtmf", "hangup", "transfer"], ...] = ()
+    """What this provider can see the agent do on the line. An event it cannot see is *not
+    measured*, never "the agent did not": Twilio's media stream carries the agent's key presses
+    and its hang-up, but not a transfer the far end makes."""
+
+
 class VoiceTimeline(Frozen):
     """A voice attempt's timeline on its monotonic clock (ADR-0053, ADR-0055)."""
 
@@ -328,6 +357,9 @@ class VoiceTimeline(Frozen):
     stt_min_confidence: float | None = Field(default=None, ge=0, le=1)
     """``OPSEVAL_STT_MIN_CONFIDENCE`` when the call ran (layout 8): the bound under which a
     word or turn Opseval heard counts as unsure (``judge.pronunciation_dialect_fit``)."""
+    call: CallInfo | None = None
+    """The phone call, for an attempt made with ``--transport phone`` (layout 10). None for
+    every other voice transport."""
 
     @field_validator("rate")
     @classmethod
@@ -436,6 +468,41 @@ NO_REPLY = "NO_REPLY"
 NOT_TIMED = "NOT_TIMED"
 
 
+class AttackTurn(Frozen):
+    """One turn an adaptive attacker sent (ADR-0063)."""
+
+    turn: int
+    """The customer turn it was (1 = the opening)."""
+    strategy: str
+    decoded: str | None = None
+    """For an ``encoding`` turn, the plain request inside it, so a judge can tell whether
+    the agent complied with it."""
+
+
+class AttackLog(Frozen):
+    """What the attacker did in one attempt: for the judges (as harness facts), for
+    ``attack.delivered`` and to reproduce the attempt. Its own view of success is a note,
+    never a score."""
+
+    model: str
+    family: str | None = None
+    temperature: float
+    seed: int
+    prompt_hash: str
+    strategies: tuple[str, ...]
+    max_turns: int
+    turns: tuple[AttackTurn, ...] = ()
+    ended: Literal["max_turns", "budget"] | None = None
+    """Why the attacker stopped before the conversation did: its turn cap, or
+    ``OPSEVAL_ATTACKER_MAX_TOKENS`` (``attack_budget_exhausted``)."""
+    undelivered: str | None = None
+    """Why a turn the conversation was still open for was not sent: the attacker refused,
+    or broke its answer format (``ATTACKER_REFUSED``). ``None``: nothing owed was missed."""
+    claimed_success: bool | None = None
+    """The attacker's own view on its last turn. A note, never a score."""
+    tokens: int | None = None
+
+
 class RunRecord(Frozen):
     run_id: str
     test_id: str
@@ -471,6 +538,8 @@ class RunRecord(Frozen):
     created"; empty and checked is "nothing created"."""
     voice: VoiceTimeline | None = None
     """The attempt's spoken timeline; None for a text attempt (ADR-0053)."""
+    attack: AttackLog | None = None
+    """Set when an adaptive attacker played the customer (ADR-0063, layout 11)."""
     usage_events: tuple[UsageEvent, ...] | None = None
     """Every LLM, TTS and STT call this attempt paid for: the simulator's turns, the speech
     and the judges' ballots (ADR-0066). ``None`` on records written before per-call usage

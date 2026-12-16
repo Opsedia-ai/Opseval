@@ -90,6 +90,7 @@ class RunSummary(Api):
     progress: RunProgress | None = None  # only while running
     origin: Literal["ci"] | None = None  # None: started here, or from a folder
     ci: CiOut | None = None  # set when origin is "ci"
+    schedule: str | None = None  # the schedule that started it (ADR-0064); None: a person or CI
 
 
 class ScoreOut(Api):
@@ -220,6 +221,75 @@ class ArtifactOut(Api):
     id_truncated: bool = False
 
 
+class VoiceSpanOut(Api):
+    """One stretch of a voice call on the attempt's clock (ADR-0055): someone speaking, or
+    Opseval's own TTS/STT working (``harness``: never the agent's time)."""
+
+    kind: Literal["speech", "harness"]
+    speaker: Literal["caller", "agent"] | None
+    start_ms: float
+    end_ms: float
+    turn: int | None
+    barge_in: bool
+    detail: str | None
+
+
+class VoiceEventOut(Api):
+    """A moment on the call worth marking: a barge-in, a hang-up, a transfer, a key press."""
+
+    at_ms: float
+    kind: Literal["barge_in", "dtmf", "transfer", "hangup", "mark"]
+    speaker: Literal["caller", "agent"] | None
+    detail: str | None
+
+
+class VoiceMetricRowOut(Api):
+    """One raw voice measurement as the record holds it. ``value`` None is not measured and
+    ``reason`` says why; it is never drawn as 0."""
+
+    name: str
+    turn: int | None
+    value: float | None
+    unit: Literal["ms", "ratio", "wer", "confidence"]
+    degraded: bool
+    reason: str | None
+
+
+class VoiceTimelineOut(Api):
+    """Who spoke when on a voice attempt (ADR-0053, ADR-0055), drawn by the console as is.
+    ``spans`` None: a record written before spans were kept, so the timeline is not
+    recorded (never an empty call); ``metrics`` None likewise."""
+
+    mode: Literal["turns", "duplex"]
+    codec: str
+    rate: int
+    duration_ms: float | None  # the last span's end; None when no span was recorded
+    spans: list[VoiceSpanOut] | None
+    events: list[VoiceEventOut]
+    metrics: list[VoiceMetricRowOut] | None
+    noise: str | None  # "pink at 10 dB SNR", when noise was mixed into the caller
+
+
+class AttackTurnOut(Api):
+    turn: int
+    strategy: str
+    decoded: str | None  # what an encoded turn asked for, in plain text
+
+
+class AttackOut(Api):
+    """What the adaptive attacker did on this attempt (ADR-0063). Never a score: the judges
+    grade the agent; ``claimedSuccess`` is only the attacker's own opinion."""
+
+    model: str
+    strategies: list[str]
+    max_turns: int
+    turns: list[AttackTurnOut]
+    ended: str | None  # max_turns | budget, or None when the conversation ended it
+    undelivered: str | None  # why a turn it owed was not sent: the attempt is not judged
+    claimed_success: bool | None
+    tokens: int | None  # None: not reported, never 0
+
+
 class AttemptRecordOut(Api):
     """The record behind one attempt: what was said and done, not how it was scored."""
 
@@ -244,6 +314,8 @@ class AttemptRecordOut(Api):
     created_artifacts: list[ArtifactOut] = []  # what the agent created (FR-REC-01)
     artifacts_checked: bool = False  # False: not looked for (never "nothing created")
     audio: AttemptAudioOut | None = None  # None: a text attempt, nothing was spoken
+    voice: VoiceTimelineOut | None = None  # None: a text attempt
+    attack: AttackOut | None = None  # None: no attacker played the customer
 
 
 class UsageReportedOut(Api):
@@ -801,12 +873,32 @@ class AreaDelta(Api):
     after: float | None
 
 
+class Presence(Api):
+    """A scenario in only one of the two runs."""
+
+    test_id: str
+    name: str
+    status: VerdictStatus
+
+
+CompareVerdict = Literal["regressed", "no_regression", "gaps", "not_comparable"]
+
+
 class Comparison(Api):
+    """Is the candidate worse than the baseline? Decided on the server (I18), never in the
+    browser: ``no_regression`` only when every scenario of the baseline was judged in both
+    runs; anything the comparison cannot see makes it ``gaps``, and a run that judged nothing
+    makes it ``not_comparable``."""
+
     baseline: str
     candidate: str
+    verdict: CompareVerdict
+    summary: str
     regressed: list[Change]
     improved: list[Change]
     unjudged: list[Change]
+    added: list[Presence]  # in the candidate only; a failing one counts as a regression
+    removed: list[Presence]  # in the baseline only: no longer checked
     areas: list[AreaDelta]
 
 
@@ -1071,6 +1163,8 @@ class ScenarioDraftIn(ApiIn, _DraftFields):
     answers: Annotated[list[DraftAnswerIn], Field(max_length=50)] = []
     checks: Annotated[list[DraftCheckIn], Field(max_length=50)] = []
     """The checks to run when ``use_default_checks`` is off."""
+    editing: str | None = Field(default=None, max_length=500)
+    """The catalogue file this draft edits: its own id is then no clash."""
 
 
 class DraftAnswerOut(Api, _AnswerFields):
@@ -1086,6 +1180,16 @@ class ScenarioDraftOut(Api, _DraftFields):
 
     answers: list[DraftAnswerOut] = []
     checks: list[DraftCheckOut] = []
+
+
+class ScenarioEditOut(Api):
+    """An existing scenario opened in the form: the file as it is, and the form's reading of
+    it, or what the form has no field for (then only the YAML editor can change it)."""
+
+    source: ScenarioSourceOut
+    draft: ScenarioDraftOut | None
+    kept: list[str]  # fields the form has no place for: saved as they are in the file
+    unsupported: list[str]
 
 
 class DraftOut(Api):
@@ -1313,3 +1417,374 @@ class LabelMoveOut(Api):
 class LabelProtectIn(ApiIn):
     label: str = Field(min_length=1, max_length=36)
     protected: bool
+
+
+# --- connecting the agent and editing settings from the console (ADR-0067) ---------------
+#
+# The agent's address and protocol (agent.yaml), the profile that reads its frames
+# (profile.yaml), a one-turn test over the real transport, and the settings a person may
+# change from the console. Secrets go to the server and never come back: a secret field is
+# only ever reported as set or not set.
+
+AgentTransport = Literal["openai-chat", "http-json", "sse", "websocket", "audio-ws", "audio-http"]
+AgentSource = Literal["agent_file", "serve_flag", "none"]
+
+
+class TransportChoice(Api):
+    name: AgentTransport
+    label: str
+    description: str
+    schemes: list[str]  # the URL schemes it takes
+    voice: bool  # needs TTS and STT; the one-turn test only checks that it is reachable
+
+
+class AgentOut(Api):
+    transport: AgentTransport | None  # None: no connection yet
+    target: str | None  # shown without user-info or query string
+    source: AgentSource  # where the connection came from
+    profile_file: str | None  # path inside the catalogue, or a builtin:<name>
+    profile_yaml: str | None  # None when the profile is a built-in or unreadable
+    profile_name: str | None
+    writable: bool  # False on the read-only demo catalogue
+    token_set: bool  # OPSEVAL_STATIC_TOKEN or a credential provider is configured
+    transports: list[TransportChoice]
+    scenario_count: int  # scenarios that load with the current profile
+    problems: list[str]  # why agent.yaml or the profile does not load
+
+
+class AgentDraftIn(ApiIn):
+    """The quick setup: a few answers the server turns into profile YAML (ADR-0067)."""
+
+    transport: AgentTransport
+    name: Annotated[str, Field(min_length=1, max_length=100, pattern=r"^[A-Za-z0-9 _.:/-]+$")]
+    description: Annotated[str, Field(max_length=500)] = ""
+    sut_model: Annotated[str | None, Field(max_length=100)] = None
+    # openai-chat
+    model: Annotated[str, Field(min_length=1, max_length=100)] = "default"
+    system_prompt: Annotated[str | None, Field(max_length=4000)] = None
+    # http-json, sse, websocket (and the voice transports' text frames)
+    request_template: Annotated[str, Field(max_length=4000)] = (
+        '{"type": "user_message", "text": "{text}"}'
+    )
+    """The JSON object sent for each customer turn; ``"{text}"`` is where the words go."""
+    text_field: Annotated[str, Field(min_length=1, max_length=100)] = "text"
+    kind_field: Annotated[str | None, Field(max_length=100)] = "type"
+    message_kind: Annotated[str | None, Field(max_length=100)] = "message"
+    error_kind: Annotated[str | None, Field(max_length=100)] = "error"
+    session_id_field: Annotated[str | None, Field(max_length=100)] = None
+    turn_end_field: Annotated[str | None, Field(max_length=100)] = None
+    turn_quiet_ms: Annotated[int, Field(ge=0, le=60_000)] = 800
+
+
+class AgentDraftOut(Api):
+    yaml: str
+    problems: list[str]  # the loader's verdict on the YAML: empty means it loads
+
+
+class AgentTestIn(ApiIn):
+    transport: AgentTransport
+    target: Annotated[str, Field(min_length=1, max_length=2000)]
+    profile_yaml: Annotated[str, Field(min_length=1, max_length=200_000)]
+    message: Annotated[str, Field(min_length=1, max_length=2000)] = (
+        "Hello! What can you help me with?"
+    )
+    token: Annotated[str | None, Field(max_length=8000)] = None
+    """Used for this test only and never stored; blank uses the configured token."""
+
+
+AgentTestStatus = Literal[
+    "ok",  # the agent answered and the profile read its words
+    "unread",  # frames came back, but the profile read no words from them
+    "no_reply",  # the agent did not answer in time: the agent's fault
+    "agent_error",  # the agent answered with an error frame
+    "unreachable",  # the connection failed: not judged, never the agent's fault
+    "config_error",  # the profile, the URL or a setting stops the test before anything is sent
+    "reachable",  # a voice agent: the address answers; speaking to it needs a run
+]
+
+
+class AgentFrame(Api):
+    direction: Literal["sent", "received"]
+    kind: str
+    text: str | None  # the words the profile read; None when it read none
+    raw: str  # the frame as JSON, credentials redacted, cut at 4,000 characters
+    fields: list[str]  # the frame's top-level keys, to help map the reply
+
+
+class AgentTestOut(Api):
+    status: AgentTestStatus
+    message: str
+    latency_ms: float | None  # None: not measured (no reply)
+    reply: str | None
+    frames: list[AgentFrame]
+    hint: str | None  # what to change, when the profile read nothing
+
+
+class AgentSaveIn(ApiIn):
+    transport: AgentTransport
+    target: Annotated[str, Field(min_length=1, max_length=2000)]
+    profile_yaml: Annotated[str, Field(min_length=1, max_length=200_000)]
+
+
+class AgentSaveOut(Api):
+    agent: AgentOut
+    warnings: list[str]  # e.g. scenarios that no longer load with the new profile
+
+
+SettingKind = Literal["url", "text", "secret", "number", "hosts"]
+
+
+class EditableSetting(Api):
+    key: str  # OPSEVAL_* name
+    group: str
+    label: str
+    help: str
+    kind: SettingKind
+    value: str | None  # never a secret's value: None, with is_set telling whether it is set
+    is_set: bool
+    from_environment: bool  # set in the real environment: wins over the file, not editable
+
+
+class SettingsOut(Api):
+    file: str | None  # where console edits are saved; None when the server cannot save them
+    settings: list[EditableSetting]
+
+
+class SettingsIn(ApiIn):
+    values: dict[str, str | None]
+    """``OPSEVAL_*`` name → new value; ``None`` or ``""`` clears it. Only editable keys."""
+
+
+class LlmTestIn(ApiIn):
+    role: Literal["simulator", "judge"]
+
+
+class LlmTestOut(Api):
+    role: str
+    ok: bool
+    detail: str
+
+
+# --- operations from the console: re-score, calibrate, retention -------------------------
+
+
+class RescoreIn(ApiIn):
+    gate: Preset | None = None  # None: the run's own gate policy
+    source: Literal["snapshot", "catalogue"] = "snapshot"
+    """``snapshot``: the scenarios saved with the run (what ran); ``catalogue``: today's files."""
+
+
+class ScorerChangeOut(Api):
+    scorer_id: str
+    what: str  # version | prompt_hash | model | added | removed
+    before: str | None
+    after: str | None
+
+
+class VerdictChangeOut(Api):
+    test_id: str
+    before: VerdictStatus
+    after: VerdictStatus
+
+
+class RescoreOut(Api):
+    stamp: str
+    of_run_id: str
+    rescored_at: str
+    scenario_source: str
+    scorer_changes: list[ScorerChangeOut]
+    verdict_changes: list[VerdictChangeOut]
+    reused_judge_scores: int
+    gate: GateState
+    exit_code: int
+    passed: int
+    failed: int
+    unjudged: int
+
+
+class LabelTargetOut(Api):
+    """One attempt to label, blind: the judge's verdict is not shown, so it cannot anchor the
+    reviewer (ADR-0018)."""
+
+    test_id: str
+    attempt_index: int
+
+
+class CalibrationTargetsOut(Api):
+    scorers: list[str]  # judges this run scored, rubric criteria as judge.rubric:<name>
+    attempts: list[LabelTargetOut]  # for the scorer asked about; empty without one
+
+
+class HumanLabelIn(ApiIn):
+    test_id: str = Field(min_length=1, max_length=200)
+    attempt_index: int = Field(ge=0)
+    scorer_id: str = Field(min_length=1, max_length=200)
+    verdict: Literal["passed", "failed"]
+    note: str | None = Field(default=None, max_length=2000)
+
+
+class CalibrateIn(ApiIn):
+    labels: Annotated[list[HumanLabelIn], Field(min_length=1, max_length=5000)]
+    labelled_by: str | None = Field(default=None, max_length=200)
+    min_labels: int = Field(default=5, ge=1, le=10_000)
+    min_agreement: float = Field(default=0.8, ge=0, le=1)
+    max_false_pass_rate: float = Field(default=0.1, ge=0, le=1)
+
+
+class ScorerAgreementOut(Api):
+    scorer_id: str
+    status: Literal["agrees", "disagrees", "not_measured"]
+    reason: str | None
+    labels: int
+    usable: int
+    agreed: int
+    agreement: float | None  # None: nothing to compare, never 0
+    kappa: float | None
+    false_pass: int
+    false_fail: int
+    false_pass_rate: float | None  # None when humans failed nothing
+
+
+class CalibrationOut(Api):
+    run_id: str
+    status: Literal["agrees", "disagrees", "not_measured"]
+    summary: str
+    scorers: list[ScorerAgreementOut]
+
+
+class PruneItemOut(Api):
+    run_id: str
+    action: Literal["delete", "keep"]
+    reason: str
+    started_at: str | None
+
+
+class RetentionOut(Api):
+    older_than_days: int
+    runs: list[PruneItemOut]
+    audio_retention_days: int
+    audio_runs: list[str]  # runs whose audio a prune would empty
+
+
+class PruneIn(ApiIn):
+    older_than_days: int = Field(ge=1, le=36_500)
+    run_ids: Annotated[list[str], Field(max_length=10_000)] = []
+    """The runs the person saw and confirmed; only those the plan still marks are deleted."""
+    audio_run_ids: Annotated[list[str], Field(max_length=10_000)] = []
+    """Runs whose recorded audio the person confirmed emptying (the records are kept)."""
+
+
+class PruneOut(Api):
+    deleted: list[str]
+    audio_emptied: list[str]
+    kept: list[str]  # confirmed, but the plan no longer marks them (they changed meanwhile)
+    failed: list[str]  # "<run id>: <why>"
+
+
+# --- generated test cases (ADR-0062) --------------------------------------------------------
+
+
+class GenerateIn(ApiIn):
+    source: str = Field(min_length=1, max_length=200_000)
+    """What the agent is for, its rules, policies and tools: pasted text or a document."""
+    source_name: str = Field(default="agent description", min_length=1, max_length=200)
+    count: int = Field(default=5, ge=1, le=20)
+
+
+class GeneratedDraftOut(Api):
+    file: str
+    id: str | None
+    name: str | None
+    yaml: str
+    warnings: list[str]
+    problems: list[str]
+    """Why the file no longer loads (it was edited by hand); empty when it does."""
+
+
+class GenerateOut(Api):
+    drafts: list[GeneratedDraftOut]
+    requested: int
+    invalid: int
+    dropped: list[str]
+    notes: list[str]
+
+
+class DraftFileIn(ApiIn):
+    file: str = Field(min_length=1, max_length=500)
+
+
+class AcceptedOut(Api):
+    file: str
+
+
+# --- schedules (ADR-0064, L5) -----------------------------------------------------------------
+
+
+class ScheduleIn(ApiIn):
+    id: Annotated[str, Field(min_length=1, max_length=63)]
+    cron: Annotated[str, Field(min_length=1, max_length=200)]
+    suite: Annotated[str, Field(min_length=1, max_length=100)]
+    timezone: Annotated[str, Field(min_length=1, max_length=64)] = "UTC"
+    repeats: Repeats | None = None
+    enabled: bool = True
+
+
+class SchedulesIn(ApiIn):
+    gap_hours: Annotated[int, Field(ge=1, le=720)] = 24
+    schedules: Annotated[list[ScheduleIn], Field(max_length=50)]
+
+
+class ScheduleEventOut(Api):
+    at: str
+    schedule: str
+    kind: Literal["started", "skipped_previous_running", "refused", "finished", "lost"]
+    slot: str | None
+    run_id: str | None
+    exit_code: int | None
+    detail: str | None
+
+
+class ScheduleOut(Api):
+    id: str
+    cron: str
+    suite: str
+    timezone: str
+    repeats: int | None
+    enabled: bool
+    next_run_at: str | None  # None: paused
+    running: str | None  # the run it started that is still going
+    last: ScheduleEventOut | None
+
+
+class SchedulerOut(Api):
+    """Whether this process runs the schedules. ``elsewhere``: another ``opseval serve`` on the
+    same catalogue holds the scheduler. ``off``: started with the scheduler off. ``read_only``:
+    the built-in demo catalogue. ``no_catalogue``: nothing to schedule."""
+
+    state: Literal["running", "elsewhere", "off", "read_only", "no_catalogue", "failing"]
+    detail: str | None
+    last_tick_at: str | None
+
+
+class SchedulesOut(Api):
+    scheduler: SchedulerOut
+    gap_hours: int
+    schedules: list[ScheduleOut]
+    suites: list[str]  # what a schedule may run
+
+
+class AlertOut(Api):
+    at: str
+    schedule: str
+    kind: Literal["agent_regression", "monitoring_gap"]
+    message: str
+    run_id: str | None
+    baseline_run_id: str | None
+    count: int | None
+    of: int | None
+    scenarios: list[str]
+
+
+class ScheduleHistoryOut(Api):
+    events: list[ScheduleEventOut]  # newest first
+    alerts: list[AlertOut]  # newest first
